@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.Icon
@@ -59,6 +61,7 @@ import kotlinx.coroutines.launch
 
 private enum class AppTab {
   PLAY,
+  STORY,
   STATS,
 }
 
@@ -129,6 +132,7 @@ private fun MainSudokuContent(
 
   val activeGamesState by viewModel.activeGamesState.collectAsStateWithLifecycle()
   val gameRecordsState by viewModel.gameRecordsState.collectAsStateWithLifecycle()
+  val storyProgress by viewModel.storyProgressState.collectAsStateWithLifecycle()
   val boardState by viewModel.boardState.collectAsStateWithLifecycle()
   val isGenerating by viewModel.isGenerating.collectAsStateWithLifecycle()
   val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
@@ -167,7 +171,7 @@ private fun MainSudokuContent(
   val activeBoard = boardState
   val showBottomOrRailNav = activeBoard == null
 
-  if (activeBoard == null && currentTab == AppTab.STATS) {
+  if (activeBoard == null && currentTab != AppTab.PLAY) {
     BackHandler { currentTab = AppTab.PLAY }
   }
 
@@ -192,6 +196,18 @@ private fun MainSudokuContent(
               },
               label = { Text(stringResource(R.string.nav_play)) },
               modifier = Modifier.testTag("nav_play"),
+            )
+            NavigationBarItem(
+              selected = currentTab == AppTab.STORY,
+              onClick = { currentTab = AppTab.STORY },
+              icon = {
+                Icon(
+                  imageVector = if (currentTab == AppTab.STORY) Icons.Filled.AutoStories else Icons.Outlined.AutoStories,
+                  contentDescription = null,
+                )
+              },
+              label = { Text(stringResource(R.string.nav_story)) },
+              modifier = Modifier.testTag("nav_story"),
             )
             NavigationBarItem(
               selected = currentTab == AppTab.STATS,
@@ -229,6 +245,18 @@ private fun MainSudokuContent(
               modifier = Modifier.testTag("nav_rail_play"),
             )
             NavigationRailItem(
+              selected = currentTab == AppTab.STORY,
+              onClick = { currentTab = AppTab.STORY },
+              icon = {
+                Icon(
+                  imageVector = if (currentTab == AppTab.STORY) Icons.Filled.AutoStories else Icons.Outlined.AutoStories,
+                  contentDescription = null,
+                )
+              },
+              label = { Text(stringResource(R.string.nav_story)) },
+              modifier = Modifier.testTag("nav_rail_story"),
+            )
+            NavigationRailItem(
               selected = currentTab == AppTab.STATS,
               onClick = { currentTab = AppTab.STATS },
               icon = {
@@ -247,6 +275,8 @@ private fun MainSudokuContent(
           SudokuBoardScreen(
             state = activeBoard,
             onSelectCell = viewModel::selectCell,
+            onSelectSamuraiSubgrid = viewModel::selectSamuraiSubgrid,
+            onToggleSamuraiOverview = viewModel::toggleSamuraiOverview,
             onInputDigit = viewModel::inputDigit,
             onErase = viewModel::eraseCell,
             onUndo = viewModel::undo,
@@ -255,6 +285,7 @@ private fun MainSudokuContent(
             onTogglePause = viewModel::togglePause,
             onContinueAfterMistakes = viewModel::continueAfterMistakes,
             onStartNewGame = viewModel::startNewGame,
+            onStartStoryStage = viewModel::startStoryStage,
             onBack = viewModel::exitBoard,
             modifier = Modifier.fillMaxSize(),
           )
@@ -268,9 +299,11 @@ private fun MainSudokuContent(
               pendingSyncCount = pendingSyncCount,
               activeGamesState = activeGamesState,
               gameRecordsState = gameRecordsState,
+              storyProgress = storyProgress,
               isGenerating = isGenerating,
               onStartNewGame = viewModel::startNewGame,
               onResumeGame = viewModel::resumeGame,
+              onOpenStoryMode = { currentTab = AppTab.STORY },
               onConnectGoogle = connectGoogle,
               onManualSync = viewModel::triggerManualSync,
               onSignOut = {
@@ -280,6 +313,15 @@ private fun MainSudokuContent(
                   onSignOutComplete = onSignedOut,
                 )
               },
+              modifier = Modifier.fillMaxSize(),
+            )
+
+            AppTab.STORY -> StoryScreen(
+              storyProgress = storyProgress,
+              activeGamesState = activeGamesState,
+              isGenerating = isGenerating,
+              onStartStoryStage = viewModel::startStoryStage,
+              onResumeGame = viewModel::resumeGame,
               modifier = Modifier.fillMaxSize(),
             )
 

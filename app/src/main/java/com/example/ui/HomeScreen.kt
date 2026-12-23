@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,12 +20,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timer
@@ -40,12 +47,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -57,8 +71,11 @@ import com.example.R
 import com.example.data.ActiveGame
 import com.example.data.GameRecord
 import com.example.data.UiState
+import com.example.domain.StoryCampaign
+import com.example.domain.StoryProgress
 import com.example.domain.SudokuDifficulty
 import com.example.domain.SudokuEngine
+import com.example.domain.SudokuVariant
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalSudokuBoardColors
 
@@ -71,24 +88,37 @@ fun HomeScreen(
   pendingSyncCount: Int,
   activeGamesState: UiState<List<ActiveGame>>,
   gameRecordsState: UiState<List<GameRecord>>,
+  storyProgress: StoryProgress,
   isGenerating: Boolean,
-  onStartNewGame: (SudokuDifficulty) -> Unit,
+  onStartNewGame: (SudokuDifficulty, SudokuVariant) -> Unit,
   onResumeGame: (ActiveGame) -> Unit,
+  onOpenStoryMode: () -> Unit,
   onConnectGoogle: () -> Unit,
   onManualSync: () -> Unit,
   onSignOut: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  var selectedVariant by rememberSaveable { mutableStateOf(SudokuVariant.CLASSIC) }
+  var rulesSheetVariant by remember { mutableStateOf<SudokuVariant?>(null) }
+
   val activeGames = (activeGamesState as? UiState.Success)?.data.orEmpty()
+  val freePlayActiveGames = activeGames.filter { StoryCampaign.parseStageIdFromDocId(it.id) == null }
   val gameRecords = (gameRecordsState as? UiState.Success)?.data.orEmpty()
 
-  val activeByDifficulty = activeGames.associateBy { SudokuDifficulty.fromRaw(it.difficulty) }
+  val activeForSelectedVariant = freePlayActiveGames
+    .filter { SudokuVariant.fromRaw(it.variant) == selectedVariant }
+    .associateBy { SudokuDifficulty.fromRaw(it.difficulty) }
+
   val bestTimeByDifficulty = SudokuDifficulty.entries.associateWith { diff ->
     gameRecords
-      .filter { it.won && SudokuDifficulty.fromRaw(it.difficulty) == diff }
+      .filter {
+        it.won &&
+          SudokuVariant.fromRaw(it.variant) == selectedVariant &&
+          SudokuDifficulty.fromRaw(it.difficulty) == diff
+      }
       .minOfOrNull { it.elapsedSeconds }
   }
-  val latestActive = activeGames.maxByOrNull { it.updatedAt?.seconds ?: 0L }
+  val latestActive = freePlayActiveGames.maxByOrNull { it.updatedAt?.seconds ?: 0L }
 
   Box(
     modifier = modifier.fillMaxSize(),
@@ -204,7 +234,7 @@ fun HomeScreen(
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .height(176.dp),
+              .height(164.dp),
           ) {
             Image(
               painter = painterResource(id = R.drawable.img_sudoku_hero),
@@ -221,7 +251,7 @@ fun HomeScreen(
                   Brush.verticalGradient(
                     colors = listOf(
                       Color.Black.copy(alpha = 0.08f),
-                      Color.Black.copy(alpha = 0.72f),
+                      Color.Black.copy(alpha = 0.75f),
                     )
                   )
                 ),
@@ -229,7 +259,7 @@ fun HomeScreen(
             Column(
               modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(20.dp),
+                .padding(18.dp),
             ) {
               Text(
                 text = stringResource(R.string.hero_title),
@@ -248,11 +278,65 @@ fun HomeScreen(
         }
       }
 
+      item {
+        val currentStage = StoryCampaign.stageById(storyProgress.highestUnlockedStage)
+        Surface(
+          onClick = onOpenStoryMode,
+          shape = RoundedCornerShape(20.dp),
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          tonalElevation = 1.dp,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_story_banner_card"),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.AutoStories,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(28.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = stringResource(R.string.story_home_card_title, storyProgress.highestUnlockedStage),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
+              if (currentStage != null) {
+                Text(
+                  text = "${currentStage.title} · ${variantLabel(currentStage.variant)} (${difficultyLabel(currentStage.difficulty)})",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+            OutlinedButton(
+              onClick = onOpenStoryMode,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.height(48.dp),
+            ) {
+              Text(stringResource(R.string.story_home_card_cta))
+            }
+          }
+        }
+      }
+
       if (latestActive != null) {
         item {
+          val activeVar = SudokuVariant.fromRaw(latestActive.variant)
           val diff = SudokuDifficulty.fromRaw(latestActive.difficulty)
           val filled = latestActive.board.count { it in '1'..'9' }
-          val progress = (filled / 81f).coerceIn(0f, 1f)
+          val totalActive = activeVar.activeCellsCount
+          val progress = (filled / totalActive.toFloat()).coerceIn(0f, 1f)
 
           Text(
             text = stringResource(R.string.continue_section_title),
@@ -278,15 +362,15 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                   Text(
-                    text = difficultyLabel(diff),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = "${variantLabel(activeVar)} · ${difficultyLabel(diff)}",
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold,
                   )
                   Text(
-                    text = "$filled/81 casillas · ${SudokuEngine.formatDuration(latestActive.elapsedSeconds)}",
+                    text = "$filled/$totalActive casillas · ${SudokuEngine.formatDuration(latestActive.elapsedSeconds)}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = JetBrainsMonoFamily,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
@@ -328,7 +412,57 @@ fun HomeScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = stringResource(R.string.levels_section_title),
+            text = stringResource(R.string.variants_section_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          TextButton(
+            onClick = { rulesSheetVariant = selectedVariant },
+            modifier = Modifier
+              .height(48.dp)
+              .testTag("open_rules_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(stringResource(R.string.rules_button_label))
+          }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        val rows = SudokuVariant.entries.chunked(2)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          for (rowVariants in rows) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              for (variant in rowVariants) {
+                VariantSelectorCard(
+                  variant = variant,
+                  selected = variant == selectedVariant,
+                  onSelect = { selectedVariant = variant },
+                  onShowRules = { rulesSheetVariant = variant },
+                  modifier = Modifier.weight(1f),
+                )
+              }
+            }
+          }
+        }
+      }
+
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "${stringResource(R.string.levels_section_title)} · ${variantLabel(selectedVariant)}",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
           )
@@ -341,13 +475,14 @@ fun HomeScreen(
         }
       }
 
-      items(SudokuDifficulty.entries, key = { it.docId }) { difficulty ->
+      items(SudokuDifficulty.entries, key = { "${selectedVariant.id}_${it.docId}" }) { difficulty ->
         DifficultyCard(
+          variant = selectedVariant,
           difficulty = difficulty,
-          activeGame = activeByDifficulty[difficulty],
+          activeGame = activeForSelectedVariant[difficulty],
           bestTimeSeconds = bestTimeByDifficulty[difficulty],
           isGenerating = isGenerating,
-          onStartNew = { onStartNewGame(difficulty) },
+          onStartNew = { onStartNewGame(difficulty, selectedVariant) },
           onResume = { active -> onResumeGame(active) },
         )
       }
@@ -357,6 +492,98 @@ fun HomeScreen(
       }
     }
   }
+
+  val sheetVariant = rulesSheetVariant
+  if (sheetVariant != null) {
+    RulesBottomSheet(
+      initialVariant = sheetVariant,
+      onDismiss = { rulesSheetVariant = null },
+    )
+  }
+}
+
+@Composable
+private fun VariantSelectorCard(
+  variant: SudokuVariant,
+  selected: Boolean,
+  onSelect: () -> Unit,
+  onShowRules: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val containerColor = if (selected) {
+    MaterialTheme.colorScheme.primaryContainer
+  } else {
+    MaterialTheme.colorScheme.surface
+  }
+  val contentColor = if (selected) {
+    MaterialTheme.colorScheme.onPrimaryContainer
+  } else {
+    MaterialTheme.colorScheme.onSurface
+  }
+  val border = if (selected) {
+    BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+  } else {
+    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+  }
+
+  Surface(
+    onClick = onSelect,
+    shape = RoundedCornerShape(18.dp),
+    color = containerColor,
+    border = border,
+    tonalElevation = if (selected) 2.dp else 1.dp,
+    modifier = modifier.testTag("variant_card_${variant.id}"),
+  ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(start = 14.dp, end = 40.dp, top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Icon(
+          imageVector = variantIcon(variant),
+          contentDescription = null,
+          tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(22.dp),
+        )
+        Text(
+          text = variantLabel(variant),
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = contentColor,
+        )
+        Text(
+          text = variantShortDescription(variant),
+          style = MaterialTheme.typography.labelSmall,
+          color = contentColor.copy(alpha = 0.78f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      IconButton(
+        onClick = onShowRules,
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .testTag("variant_rules_${variant.id}"),
+      ) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+          contentDescription = "${stringResource(R.string.cd_rules)} (${variantLabel(variant)})",
+          tint = contentColor.copy(alpha = 0.7f),
+          modifier = Modifier.size(18.dp),
+        )
+      }
+    }
+  }
+}
+
+private fun variantIcon(variant: SudokuVariant): ImageVector = when (variant) {
+  SudokuVariant.CLASSIC -> Icons.Filled.GridOn
+  SudokuVariant.KILLER -> Icons.Filled.Calculate
+  SudokuVariant.IRREGULAR -> Icons.Filled.Extension
+  SudokuVariant.SAMURAI -> Icons.Filled.Dashboard
 }
 
 @Composable
@@ -435,6 +662,7 @@ private fun SyncStatusBanner(
 
 @Composable
 private fun DifficultyCard(
+  variant: SudokuVariant,
   difficulty: SudokuDifficulty,
   activeGame: ActiveGame?,
   bestTimeSeconds: Long?,
@@ -450,13 +678,40 @@ private fun DifficultyCard(
     SudokuDifficulty.EXPERT -> boardColors.expertBadgeBg to boardColors.expertBadgeFg
   }
 
+  val cluesHint = when (variant) {
+    SudokuVariant.CLASSIC -> stringResource(R.string.clues_count_format, difficulty.cluesCount)
+    SudokuVariant.IRREGULAR -> {
+      val irregularClues = when (difficulty) {
+        SudokuDifficulty.EASY -> 39
+        SudokuDifficulty.MEDIUM -> 32
+        SudokuDifficulty.HARD -> 26
+        SudokuDifficulty.EXPERT -> 21
+      }
+      stringResource(R.string.clues_count_format, irregularClues)
+    }
+    SudokuVariant.KILLER -> when (difficulty) {
+      SudokuDifficulty.EASY -> stringResource(R.string.killer_clues_format, 18)
+      SudokuDifficulty.MEDIUM -> stringResource(R.string.killer_clues_format, 8)
+      SudokuDifficulty.HARD, SudokuDifficulty.EXPERT -> stringResource(R.string.killer_no_clues_format)
+    }
+    SudokuVariant.SAMURAI -> {
+      val samuraiClues = when (difficulty) {
+        SudokuDifficulty.EASY -> 200
+        SudokuDifficulty.MEDIUM -> 165
+        SudokuDifficulty.HARD -> 135
+        SudokuDifficulty.EXPERT -> 112
+      }
+      stringResource(R.string.samurai_clues_format, samuraiClues)
+    }
+  }
+
   Card(
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     modifier = Modifier
       .fillMaxWidth()
-      .testTag("level_card_${difficulty.docId}"),
+      .testTag("level_card_${variant.id}_${difficulty.docId}"),
   ) {
     Column(
       modifier = Modifier.padding(18.dp),
@@ -510,7 +765,7 @@ private fun DifficultyCard(
           color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-          text = stringResource(R.string.clues_count_format, difficulty.cluesCount),
+          text = cluesHint,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -528,7 +783,7 @@ private fun DifficultyCard(
             modifier = Modifier
               .weight(1f)
               .height(48.dp)
-              .testTag("resume_${difficulty.docId}_button"),
+              .testTag("resume_${variant.id}_${difficulty.docId}_button"),
           ) {
             Icon(
               imageVector = Icons.Filled.PlayArrow,
@@ -548,7 +803,7 @@ private fun DifficultyCard(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
               .height(48.dp)
-              .testTag("new_${difficulty.docId}_button"),
+              .testTag("new_${variant.id}_${difficulty.docId}_button"),
           ) {
             Icon(
               imageVector = Icons.Filled.Refresh,
@@ -569,7 +824,7 @@ private fun DifficultyCard(
             modifier = Modifier
               .fillMaxWidth()
               .height(48.dp)
-              .testTag("play_${difficulty.docId}_button"),
+              .testTag("play_${variant.id}_${difficulty.docId}_button"),
           ) {
             Icon(
               imageVector = Icons.Filled.PlayArrow,

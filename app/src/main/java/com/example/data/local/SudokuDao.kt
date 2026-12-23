@@ -34,4 +34,16 @@ interface SudokuDao {
 
   @Query("DELETE FROM local_game_records")
   suspend fun clearAllGameRecords()
+
+  @Query("SELECT * FROM local_story_progress WHERE id = 'campaign' LIMIT 1")
+  fun observeStoryProgress(): Flow<LocalStoryProgressEntity?>
+
+  @Query("SELECT * FROM local_story_progress WHERE id = 'campaign' LIMIT 1")
+  suspend fun getStoryProgress(): LocalStoryProgressEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertStoryProgress(entity: LocalStoryProgressEntity)
+
+  @Query("DELETE FROM local_story_progress")
+  suspend fun deleteStoryProgress()
 }

@@ -36,23 +36,23 @@ jobs:
             printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_DIR/licenses/android-sdk-preview-license"
           fi
 
-      - name: Prepare debug keystore for CI build
+      - name: Prepare persistent signing keystore for CI build
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f debug.keystore ]; then
-            if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-              printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
-            elif [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
-            else
-              echo "::warning::No debug.keystore.base64 found; generating ephemeral keystore. Google Sign-In will not match registered Firebase SHA-1."
-              keytool -genkeypair -v -keystore debug.keystore \
-                -alias androiddebugkey -storepass android -keypass android \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+            if [ -f debug.keystore.base64 ]; then
+              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
             fi
           fi
+          if [ ! -s debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+            echo "::error::Missing or invalid debug.keystore! Refusing to generate an ephemeral key so APK updates never break signature compatibility."
+            exit 1
+          fi
+          echo "Using persistent signing keystore:"
+          keytool -list -v -keystore debug.keystore -storepass android | grep -E "Alias name|SHA1:|SHA256:"
 
       - name: Prepare Firebase config for CI
         env:
@@ -121,6 +121,16 @@ jobs:
             ./gradlew :app:assembleDebug --no-daemon --stacktrace
           else
             gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
+
+      - name: Verify APK signature
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+          else
+            echo "::warning::apksigner not found in $SDK_DIR/build-tools"
           fi
 
       - name: Upload test report

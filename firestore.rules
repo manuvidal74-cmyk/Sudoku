@@ -9,6 +9,12 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidActiveGameId(id) {
+      return (id in ['easy', 'medium', 'hard', 'expert']) ||
+             id.matches('^(classic|killer|irregular|samurai)_(easy|medium|hard|expert)$') ||
+             id.matches('^story_stage_([1-9]|1[0-9]|20)$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -25,43 +31,73 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isValidVariant(v) {
+      return v is string && v in ['CLASSIC', 'KILLER', 'IRREGULAR', 'SAMURAI'];
+    }
+
     function isValidDifficulty(d) {
       return d is string && d in ['EASY', 'MEDIUM', 'HARD', 'EXPERT'];
     }
 
-    function isValidGridString(s) {
-      return s is string && s.size() == 81 && s.matches('^[0-9]{81}$');
+    function isValidGridString(s, variant) {
+      return s is string && (
+        (variant == 'SAMURAI' && s.size() == 441 && s.matches('^[0-9.]{441}$')) ||
+        (variant != 'SAMURAI' && s.size() == 81 && s.matches('^[0-9]{81}$'))
+      );
     }
 
-    function isValidSolutionString(s) {
-      return s is string && s.size() == 81 && s.matches('^[1-9]{81}$');
+    function isValidSolutionString(s, variant) {
+      return s is string && (
+        (variant == 'SAMURAI' && s.size() == 441 && s.matches('^[1-9.]{441}$')) ||
+        (variant != 'SAMURAI' && s.size() == 81 && s.matches('^[1-9]{81}$'))
+      );
     }
 
-    function isValidNotes(n) {
-      return n is list && n.size() == 81 && n[0] is int && n[0] >= 0 && n[0] <= 511;
+    function isValidNotes(n, variant) {
+      return n is list && (
+        (variant == 'SAMURAI' && n.size() == 441) ||
+        (variant != 'SAMURAI' && n.size() == 81)
+      ) && n[0] is int && n[0] >= 0 && n[0] <= 511;
     }
 
     function isValidActiveGame(data, userId) {
+      let variant = ('variant' in data) ? data.variant : 'CLASSIC';
       return data.userId is string && data.userId == userId &&
+             isValidVariant(variant) &&
              isValidDifficulty(data.difficulty) &&
-             isValidGridString(data.puzzle) &&
-             isValidSolutionString(data.solution) &&
-             isValidGridString(data.board) &&
-             isValidNotes(data.notes) &&
+             isValidGridString(data.puzzle, variant) &&
+             isValidSolutionString(data.solution, variant) &&
+             isValidGridString(data.board, variant) &&
+             (!('layoutData' in data) || (data.layoutData is string && data.layoutData.size() <= 4096)) &&
+             isValidNotes(data.notes, variant) &&
              data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 864000 &&
              data.mistakes is int && data.mistakes >= 0 && data.mistakes <= 100 &&
-             data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 81 &&
+             data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 369 &&
              data.status is string && data.status in ['IN_PROGRESS', 'COMPLETED'];
     }
 
     function isValidGameRecord(data, userId) {
       return data.userId is string && data.userId == userId &&
+             isValidVariant(data.variant) &&
              isValidDifficulty(data.difficulty) &&
              data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 864000 &&
              data.mistakes is int && data.mistakes >= 0 && data.mistakes <= 100 &&
-             data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 81 &&
+             data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 369 &&
              data.score is int && data.score >= 0 && data.score <= 1000000 &&
              data.won is bool;
+    }
+
+    function isValidStoryProgress(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.highestUnlockedStage is int && data.highestUnlockedStage >= 1 && data.highestUnlockedStage <= 20 &&
+             data.totalXp is int && data.totalXp >= 0 && data.totalXp <= 1000000 &&
+             data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 100 &&
+             data.stageStars is list && data.stageStars.size() == 20 &&
+             data.stageStars[0] is int && data.stageStars[0] >= 0 && data.stageStars[0] <= 3 &&
+             data.stageBestScores is list && data.stageBestScores.size() == 20 &&
+             data.stageBestScores[0] is int && data.stageBestScores[0] >= 0 && data.stageBestScores[0] <= 1000000 &&
+             data.stageBestTimes is list && data.stageBestTimes.size() == 20 &&
+             data.stageBestTimes[0] is int && data.stageBestTimes[0] >= 0 && data.stageBestTimes[0] <= 864000;
     }
 
     match /users/{userId}/activeGames/{gameId} {
@@ -70,15 +106,15 @@ service cloud.firestore {
 
       allow create: if isOwner(userId) &&
                        isValidId(gameId) &&
-                       gameId in ['easy', 'medium', 'hard', 'expert'] &&
+                       isValidActiveGameId(gameId) &&
                        incoming().keys().hasAll([
-                         'userId', 'difficulty', 'puzzle', 'solution', 'board',
-                         'notes', 'elapsedSeconds', 'mistakes', 'hintsUsed',
+                         'userId', 'variant', 'difficulty', 'puzzle', 'solution', 'board',
+                         'layoutData', 'notes', 'elapsedSeconds', 'mistakes', 'hintsUsed',
                          'status', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'userId', 'difficulty', 'puzzle', 'solution', 'board',
-                         'notes', 'elapsedSeconds', 'mistakes', 'hintsUsed',
+                         'userId', 'variant', 'difficulty', 'puzzle', 'solution', 'board',
+                         'layoutData', 'notes', 'elapsedSeconds', 'mistakes', 'hintsUsed',
                          'status', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().createdAt is timestamp &&
@@ -92,6 +128,8 @@ service cloud.firestore {
                        existing().status == 'IN_PROGRESS' &&
                        isValidActiveGame(incoming(), userId) &&
                        incoming().userId == existing().userId &&
+                       (!('variant' in existing()) || incoming().variant == existing().variant) &&
+                       (!('layoutData' in existing()) || incoming().layoutData == existing().layoutData) &&
                        incoming().difficulty == existing().difficulty &&
                        incoming().puzzle == existing().puzzle &&
                        incoming().solution == existing().solution &&
@@ -113,11 +151,11 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(recordId) &&
                        incoming().keys().hasAll([
-                         'userId', 'difficulty', 'elapsedSeconds', 'mistakes',
+                         'userId', 'variant', 'difficulty', 'elapsedSeconds', 'mistakes',
                          'hintsUsed', 'score', 'won', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'userId', 'difficulty', 'elapsedSeconds', 'mistakes',
+                         'userId', 'variant', 'difficulty', 'elapsedSeconds', 'mistakes',
                          'hintsUsed', 'score', 'won', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().createdAt is timestamp &&
@@ -129,6 +167,49 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isOwner(userId) && isValidId(recordId);
+    }
+
+    match /users/{userId}/storyProgress/{progressId} {
+      allow get: if isOwner(userId) && progressId == 'campaign';
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       progressId == 'campaign' &&
+                       incoming().keys().hasAll([
+                         'userId', 'highestUnlockedStage', 'totalXp', 'currentStreak',
+                         'stageStars', 'stageBestScores', 'stageBestTimes',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'highestUnlockedStage', 'totalXp', 'currentStreak',
+                         'stageStars', 'stageBestScores', 'stageBestTimes',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidStoryProgress(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       progressId == 'campaign' &&
+                       incoming().keys().hasAll([
+                         'userId', 'highestUnlockedStage', 'totalXp', 'currentStreak',
+                         'stageStars', 'stageBestScores', 'stageBestTimes',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'highestUnlockedStage', 'totalXp', 'currentStreak',
+                         'stageStars', 'stageBestScores', 'stageBestTimes',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidStoryProgress(incoming(), userId);
+
+      allow delete: if isOwner(userId) && progressId == 'campaign';
     }
   }
 }

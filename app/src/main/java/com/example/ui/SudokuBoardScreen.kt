@@ -1,19 +1,13 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.Edit
@@ -32,10 +27,10 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,10 +39,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,8 +54,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.domain.SamuraiSubgrid
+import com.example.domain.StoryCampaign
 import com.example.domain.SudokuDifficulty
 import com.example.domain.SudokuEngine
+import com.example.domain.SudokuVariant
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalSudokuBoardColors
 
@@ -65,6 +66,8 @@ import com.example.ui.theme.LocalSudokuBoardColors
 fun SudokuBoardScreen(
   state: BoardUiState,
   onSelectCell: (Int) -> Unit,
+  onSelectSamuraiSubgrid: (SamuraiSubgrid) -> Unit,
+  onToggleSamuraiOverview: () -> Unit,
   onInputDigit: (Int) -> Unit,
   onErase: () -> Unit,
   onUndo: () -> Unit,
@@ -72,11 +75,13 @@ fun SudokuBoardScreen(
   onHint: () -> Unit,
   onTogglePause: () -> Unit,
   onContinueAfterMistakes: () -> Unit,
-  onStartNewGame: (SudokuDifficulty) -> Unit,
+  onStartNewGame: (SudokuDifficulty, SudokuVariant) -> Unit,
+  onStartStoryStage: (Int) -> Unit,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onBack() }
+  var showRulesSheet by remember { mutableStateOf(false) }
 
   Column(
     modifier = modifier
@@ -87,10 +92,21 @@ fun SudokuBoardScreen(
     BoardTopBar(
       state = state,
       onBack = onBack,
+      onShowRules = { showRulesSheet = true },
       onTogglePause = onTogglePause,
     )
 
-    Spacer(modifier = Modifier.height(8.dp))
+    if (state.variant == SudokuVariant.SAMURAI) {
+      Spacer(modifier = Modifier.height(4.dp))
+      SamuraiSubgridSelectorBar(
+        state = state,
+        onSelectSubgrid = onSelectSamuraiSubgrid,
+        onToggleOverview = onToggleSamuraiOverview,
+        modifier = Modifier.widthIn(max = 640.dp),
+      )
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
 
     BoxWithConstraints(
       modifier = Modifier
@@ -112,7 +128,7 @@ fun SudokuBoardScreen(
             modifier = Modifier.size(boardSize),
             contentAlignment = Alignment.Center,
           ) {
-            SudokuGrid(
+            SudokuBoardGrid(
               state = state,
               onSelectCell = onSelectCell,
               onTogglePause = onTogglePause,
@@ -120,8 +136,7 @@ fun SudokuBoardScreen(
           }
 
           Column(
-            modifier = Modifier
-              .widthIn(min = 240.dp, max = 320.dp),
+            modifier = Modifier.widthIn(min = 240.dp, max = 320.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
@@ -146,14 +161,14 @@ fun SudokuBoardScreen(
           verticalArrangement = Arrangement.SpaceBetween,
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-          val maxBoardSide = minOf(availWidth, availHeight - 196.dp).coerceAtLeast(240.dp)
+          val maxBoardSide = minOf(availWidth, availHeight - 196.dp).coerceAtLeast(220.dp)
           Box(
             modifier = Modifier
               .size(maxBoardSide)
               .padding(vertical = 2.dp),
             contentAlignment = Alignment.Center,
           ) {
-            SudokuGrid(
+            SudokuBoardGrid(
               state = state,
               onSelectCell = onSelectCell,
               onTogglePause = onTogglePause,
@@ -183,7 +198,20 @@ fun SudokuBoardScreen(
     }
   }
 
+  if (showRulesSheet) {
+    RulesBottomSheet(
+      initialVariant = state.variant,
+      onDismiss = { showRulesSheet = false },
+    )
+  }
+
   if (state.isCompleted) {
+    val storyStageId = state.storyStageId
+    val storyStage = storyStageId?.let { StoryCampaign.stageById(it) }
+    val nextStageId = if (storyStageId != null && storyStageId < StoryCampaign.TOTAL_STAGES) {
+      storyStageId + 1
+    } else null
+
     AlertDialog(
       onDismissRequest = {},
       icon = {
@@ -196,21 +224,69 @@ fun SudokuBoardScreen(
       },
       title = {
         Text(
-          text = stringResource(R.string.victory_title),
+          text = if (storyStage != null) {
+            "¡Etapa ${storyStage.id} completada!"
+          } else {
+            stringResource(R.string.victory_title)
+          },
           textAlign = TextAlign.Center,
         )
       },
       text = {
         Column(
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Text(
-            text = stringResource(R.string.victory_subtitle, difficultyLabel(state.difficulty)),
+            text = if (storyStage != null) {
+              "${storyStage.title} · ${variantLabel(state.variant)} (${difficultyLabel(state.difficulty)})"
+            } else {
+              stringResource(
+                R.string.victory_subtitle,
+                "${variantLabel(state.variant)} · ${difficultyLabel(state.difficulty)}",
+              )
+            },
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
           )
+          if (storyStage != null) {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              for (s in 1..3) {
+                Icon(
+                  imageVector = if (s <= state.storyEarnedStars) Icons.Filled.Star else Icons.Filled.StarBorder,
+                  contentDescription = null,
+                  tint = if (s <= state.storyEarnedStars) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+                  modifier = Modifier.size(28.dp),
+                )
+              }
+            }
+            if (state.storyEarnedXp > 0L) {
+              Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.story_xp_earned_format, state.storyEarnedXp),
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+              }
+            }
+            state.storyUnlockedNextStage?.let { unlocked ->
+              Text(
+                text = stringResource(R.string.story_unlocked_next_format, unlocked),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
           Surface(
             color = MaterialTheme.colorScheme.surfaceVariant,
             shape = RoundedCornerShape(14.dp),
@@ -230,11 +306,26 @@ fun SudokuBoardScreen(
         }
       },
       confirmButton = {
-        Button(
-          onClick = { onStartNewGame(state.difficulty) },
-          modifier = Modifier.testTag("victory_play_another_button"),
-        ) {
-          Text(stringResource(R.string.action_play_another))
+        if (storyStage != null && nextStageId != null) {
+          Button(
+            onClick = { onStartStoryStage(nextStageId) },
+            modifier = Modifier.testTag("victory_next_story_stage_button"),
+          ) {
+            Text(stringResource(R.string.story_next_stage_button, nextStageId))
+          }
+        } else {
+          Button(
+            onClick = {
+              if (storyStage != null) onStartStoryStage(storyStage.id)
+              else onStartNewGame(state.difficulty, state.variant)
+            },
+            modifier = Modifier.testTag("victory_play_another_button"),
+          ) {
+            Text(
+              if (storyStage != null) stringResource(R.string.story_replay_stage)
+              else stringResource(R.string.action_play_another)
+            )
+          }
         }
       },
       dismissButton = {
@@ -242,7 +333,10 @@ fun SudokuBoardScreen(
           onClick = onBack,
           modifier = Modifier.testTag("victory_home_button"),
         ) {
-          Text(stringResource(R.string.action_go_home))
+          Text(
+            if (storyStage != null) stringResource(R.string.story_back_to_campaign)
+            else stringResource(R.string.action_go_home)
+          )
         }
       },
     )
@@ -263,7 +357,11 @@ fun SudokuBoardScreen(
       },
       dismissButton = {
         OutlinedButton(
-          onClick = { onStartNewGame(state.difficulty) },
+          onClick = {
+            val sid = state.storyStageId
+            if (sid != null) onStartStoryStage(sid)
+            else onStartNewGame(state.difficulty, state.variant)
+          },
           modifier = Modifier.testTag("retry_level_button"),
         ) {
           Text(stringResource(R.string.action_play_another))
@@ -295,6 +393,7 @@ private fun MetricMini(label: String, value: String) {
 private fun BoardTopBar(
   state: BoardUiState,
   onBack: () -> Unit,
+  onShowRules: () -> Unit,
   onTogglePause: () -> Unit,
 ) {
   val boardColors = LocalSudokuBoardColors.current
@@ -326,12 +425,13 @@ private fun BoardTopBar(
       color = badgeBg,
       shape = RoundedCornerShape(10.dp),
     ) {
+      val badgePrefix = state.storyStageId?.let { "E$it · " }.orEmpty()
       Text(
-        text = difficultyLabel(state.difficulty),
-        style = MaterialTheme.typography.labelLarge,
+        text = "$badgePrefix${variantLabel(state.variant)} · ${difficultyLabel(state.difficulty)}",
+        style = MaterialTheme.typography.labelMedium,
         color = badgeFg,
         fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
       )
     }
 
@@ -341,18 +441,27 @@ private fun BoardTopBar(
       } else {
         stringResource(R.string.mistakes_format, state.mistakes)
       },
-      style = MaterialTheme.typography.labelLarge,
+      style = MaterialTheme.typography.labelMedium,
       color = if (state.mistakes > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
         text = SudokuEngine.formatDuration(state.elapsedSeconds),
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleSmall,
         fontFamily = JetBrainsMonoFamily,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onBackground,
       )
+      IconButton(
+        onClick = onShowRules,
+        modifier = Modifier.testTag("board_rules_button"),
+      ) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+          contentDescription = stringResource(R.string.cd_rules),
+        )
+      }
       IconButton(
         onClick = onTogglePause,
         modifier = Modifier.testTag("pause_button"),
@@ -361,189 +470,6 @@ private fun BoardTopBar(
           imageVector = if (state.isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
           contentDescription = stringResource(R.string.cd_pause),
         )
-      }
-    }
-  }
-}
-
-@Composable
-private fun SudokuGrid(
-  state: BoardUiState,
-  onSelectCell: (Int) -> Unit,
-  onTogglePause: () -> Unit,
-) {
-  val boardColors = LocalSudokuBoardColors.current
-  val selected = state.selectedIndex
-  val selectedRow = if (selected >= 0) selected / 9 else -1
-  val selectedCol = if (selected >= 0) selected % 9 else -1
-  val selectedBox = if (selected >= 0) (selectedRow / 3) * 3 + (selectedCol / 3) else -1
-  val selectedValue = if (selected in 0..80) state.board[selected] else 0
-
-  Box(
-    modifier = Modifier
-      .fillMaxSize()
-      .aspectRatio(1f)
-      .clip(RoundedCornerShape(14.dp))
-      .background(boardColors.boardSurface)
-      .border(2.dp, boardColors.thickLine, RoundedCornerShape(14.dp)),
-  ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-      for (r in 0 until 9) {
-        Row(
-          modifier = Modifier
-            .weight(1f)
-            .fillMaxWidth(),
-        ) {
-          for (c in 0 until 9) {
-            val idx = r * 9 + c
-            val value = state.board[idx]
-            val isClue = state.puzzle[idx] != 0
-            val isSelected = idx == selected
-            val box = (r / 3) * 3 + (c / 3)
-            val isPeer = selected >= 0 && (r == selectedRow || c == selectedCol || box == selectedBox)
-            val isSameDigit = selectedValue != 0 && value == selectedValue
-            val isWrong = state.isCellWrong(idx)
-
-            val cellBg = when {
-              isSelected -> boardColors.selectedCell
-              isWrong -> boardColors.conflictCell
-              isSameDigit -> boardColors.sameDigitCell
-              isPeer -> boardColors.peerCell
-              else -> boardColors.boardSurface
-            }
-
-            Box(
-              modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .background(cellBg)
-                .clickable(enabled = !state.isPaused) { onSelectCell(idx) }
-                .testTag("sudoku_cell_$idx"),
-              contentAlignment = Alignment.Center,
-            ) {
-              if (!state.isPaused) {
-                if (value != 0) {
-                  val textColor = when {
-                    isWrong -> boardColors.conflictText
-                    isClue -> boardColors.clueText
-                    else -> boardColors.userText
-                  }
-                  Text(
-                    text = value.toString(),
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 20.sp,
-                    fontWeight = if (isClue) FontWeight.Bold else FontWeight.Medium,
-                    color = textColor,
-                  )
-                } else {
-                  val noteMask = state.notes[idx]
-                  if (noteMask != 0) {
-                    NotesMiniGrid(noteMask = noteMask, noteColor = boardColors.noteText)
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // Crisp grid lines drawn on top of cell backgrounds
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      val w = size.width
-      val h = size.height
-      val cellW = w / 9f
-      val cellH = h / 9f
-      val thinPx = 1.dp.toPx()
-      val thickPx = 2.2.dp.toPx()
-
-      for (i in 1 until 9) {
-        val isMajor = i % 3 == 0
-        val color = if (isMajor) boardColors.thickLine else boardColors.thinLine
-        val stroke = if (isMajor) thickPx else thinPx
-        val x = i * cellW
-        val y = i * cellH
-        drawLine(color = color, start = Offset(x, 0f), end = Offset(x, h), strokeWidth = stroke)
-        drawLine(color = color, start = Offset(0f, y), end = Offset(w, y), strokeWidth = stroke)
-      }
-    }
-
-    if (state.isPaused) {
-      Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
-          .padding(24.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        Card(
-          shape = RoundedCornerShape(20.dp),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-          Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Text(
-              text = stringResource(R.string.paused_title),
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-            )
-            Text(
-              text = stringResource(R.string.paused_subtitle),
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Button(
-              onClick = onTogglePause,
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier
-                .height(48.dp)
-                .testTag("resume_paused_button"),
-            ) {
-              Icon(Icons.Filled.PlayArrow, contentDescription = null)
-              Spacer(Modifier.width(6.dp))
-              Text(stringResource(R.string.action_resume))
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun NotesMiniGrid(noteMask: Int, noteColor: androidx.compose.ui.graphics.Color) {
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .padding(2.dp),
-    verticalArrangement = Arrangement.SpaceEvenly,
-  ) {
-    for (nr in 0 until 3) {
-      Row(
-        modifier = Modifier
-          .weight(1f)
-          .fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        for (nc in 0 until 3) {
-          val d = nr * 3 + nc + 1
-          val active = (noteMask and (1 shl (d - 1))) != 0
-          Text(
-            text = if (active) d.toString() else "",
-            fontFamily = JetBrainsMonoFamily,
-            fontSize = 8.sp,
-            lineHeight = 9.sp,
-            color = noteColor,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f),
-          )
-        }
       }
     }
   }
@@ -670,12 +596,14 @@ private fun NumberPadRow(
   state: BoardUiState,
   onInputDigit: (Int) -> Unit,
 ) {
+  val counts = state.activePadDigitCounts
+  val maxCount = state.maxDigitOccurrencesForPad
   Row(
     modifier = Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     for (digit in 1..9) {
-      val remaining = (9 - state.digitCounts[digit]).coerceAtLeast(0)
+      val remaining = (maxCount - counts[digit]).coerceAtLeast(0)
       DigitKey(
         digit = digit,
         remaining = remaining,
@@ -694,6 +622,8 @@ private fun NumberPadGrid3x3(
   state: BoardUiState,
   onInputDigit: (Int) -> Unit,
 ) {
+  val counts = state.activePadDigitCounts
+  val maxCount = state.maxDigitOccurrencesForPad
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     for (row in 0 until 3) {
       Row(
@@ -702,7 +632,7 @@ private fun NumberPadGrid3x3(
       ) {
         for (col in 0 until 3) {
           val digit = row * 3 + col + 1
-          val remaining = (9 - state.digitCounts[digit]).coerceAtLeast(0)
+          val remaining = (maxCount - counts[digit]).coerceAtLeast(0)
           DigitKey(
             digit = digit,
             remaining = remaining,

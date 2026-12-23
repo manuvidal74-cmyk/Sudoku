@@ -52,6 +52,7 @@ import com.example.data.GameRecord
 import com.example.data.UiState
 import com.example.domain.SudokuDifficulty
 import com.example.domain.SudokuEngine
+import com.example.domain.SudokuVariant
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalSudokuBoardColors
 
@@ -61,7 +62,8 @@ fun StatsScreen(
   onClearHistory: (List<GameRecord>) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var selectedFilter by remember { mutableStateOf<SudokuDifficulty?>(null) }
+  var selectedVariantFilter by remember { mutableStateOf<SudokuVariant?>(null) }
+  var selectedDifficultyFilter by remember { mutableStateOf<SudokuDifficulty?>(null) }
   var showClearConfirm by remember { mutableStateOf(false) }
 
   Box(
@@ -101,10 +103,12 @@ fun StatsScreen(
 
       is UiState.Success -> {
         val allRecords = gameRecordsState.data
-        val filtered = if (selectedFilter == null) {
-          allRecords
-        } else {
-          allRecords.filter { SudokuDifficulty.fromRaw(it.difficulty) == selectedFilter }
+        val filtered = allRecords.filter { rec ->
+          val varMatch = selectedVariantFilter == null ||
+            SudokuVariant.fromRaw(rec.variant) == selectedVariantFilter
+          val diffMatch = selectedDifficultyFilter == null ||
+            SudokuDifficulty.fromRaw(rec.difficulty) == selectedDifficultyFilter
+          varMatch && diffMatch
         }
         val wonRecords = filtered.filter { it.won }
         val bestScore = wonRecords.maxOfOrNull { it.score } ?: 0L
@@ -117,7 +121,7 @@ fun StatsScreen(
             .widthIn(max = 640.dp)
             .fillMaxSize(),
           contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
           item {
             Row(
@@ -146,24 +150,43 @@ fun StatsScreen(
           }
 
           item {
-            LazyRow(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              item {
-                FilterChip(
-                  selected = selectedFilter == null,
-                  onClick = { selectedFilter = null },
-                  label = { Text(stringResource(R.string.stats_filter_all)) },
-                  modifier = Modifier.testTag("stats_filter_all"),
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                  FilterChip(
+                    selected = selectedVariantFilter == null,
+                    onClick = { selectedVariantFilter = null },
+                    label = { Text(stringResource(R.string.stats_filter_all_variants)) },
+                    modifier = Modifier.testTag("stats_variant_all"),
+                  )
+                }
+                items(SudokuVariant.entries, key = { it.id }) { variant ->
+                  FilterChip(
+                    selected = selectedVariantFilter == variant,
+                    onClick = { selectedVariantFilter = variant },
+                    label = { Text(variantLabel(variant)) },
+                    modifier = Modifier.testTag("stats_variant_${variant.id}"),
+                  )
+                }
               }
-              items(SudokuDifficulty.entries) { diff ->
-                FilterChip(
-                  selected = selectedFilter == diff,
-                  onClick = { selectedFilter = diff },
-                  label = { Text(difficultyLabel(diff)) },
-                  modifier = Modifier.testTag("stats_filter_${diff.docId}"),
-                )
+
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                  FilterChip(
+                    selected = selectedDifficultyFilter == null,
+                    onClick = { selectedDifficultyFilter = null },
+                    label = { Text(stringResource(R.string.stats_filter_all)) },
+                    modifier = Modifier.testTag("stats_filter_all"),
+                  )
+                }
+                items(SudokuDifficulty.entries, key = { it.docId }) { diff ->
+                  FilterChip(
+                    selected = selectedDifficultyFilter == diff,
+                    onClick = { selectedDifficultyFilter = diff },
+                    label = { Text(difficultyLabel(diff)) },
+                    modifier = Modifier.testTag("stats_filter_${diff.docId}"),
+                  )
+                }
               }
             }
           }
@@ -236,7 +259,7 @@ fun StatsScreen(
                 color = MaterialTheme.colorScheme.onBackground,
               )
             }
-            items(filtered, key = { it.id.ifBlank { "${it.difficulty}_${it.elapsedSeconds}_${it.score}" } }) { record ->
+            items(filtered, key = { it.id.ifBlank { "${it.variant}_${it.difficulty}_${it.elapsedSeconds}_${it.score}" } }) { record ->
               RecordRowCard(record)
             }
           }
@@ -315,6 +338,7 @@ private fun StatSummaryCard(
 
 @Composable
 private fun RecordRowCard(record: GameRecord) {
+  val variant = SudokuVariant.fromRaw(record.variant)
   val diff = SudokuDifficulty.fromRaw(record.difficulty)
   val boardColors = LocalSudokuBoardColors.current
   val (badgeBg, badgeFg) = when (diff) {
@@ -342,7 +366,7 @@ private fun RecordRowCard(record: GameRecord) {
           shape = RoundedCornerShape(8.dp),
         ) {
           Text(
-            text = difficultyLabel(diff),
+            text = "${variantLabel(variant)} · ${difficultyLabel(diff)}",
             style = MaterialTheme.typography.labelMedium,
             color = badgeFg,
             fontWeight = FontWeight.Bold,

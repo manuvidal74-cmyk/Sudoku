@@ -7,7 +7,11 @@ import com.example.data.local.LocalActiveGameEntity
 import com.example.data.local.LocalGameRecordEntity
 import com.example.data.local.SudokuDao
 import com.example.data.local.SudokuDatabase
+import com.example.data.local.toDomain
+import com.example.data.local.toLocalEntity
+import com.example.domain.StoryProgress
 import com.example.domain.SudokuDifficulty
+import com.example.domain.SudokuVariant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -41,13 +45,15 @@ class SudokuLocalDatabaseTest {
   }
 
   @Test
-  fun offlineActiveGameAndRecord_persistAndQueueForSync() = runBlocking {
+  fun offlineActiveGameAndRecord_persistVariantsAndQueueForSync() = runBlocking {
     val active = LocalActiveGameEntity(
-      difficultyId = SudokuDifficulty.EASY.docId,
+      difficultyId = SudokuVariant.KILLER.activeGameDocId(SudokuDifficulty.EASY),
+      variant = SudokuVariant.KILLER.name,
       difficulty = SudokuDifficulty.EASY.name,
       puzzle = "0".repeat(81),
       solution = "1".repeat(81),
       board = "0".repeat(81),
+      layoutData = "10:0,1",
       notesCsv = List(81) { "0" }.joinToString(","),
       elapsedSeconds = 75L,
       mistakes = 1L,
@@ -59,11 +65,12 @@ class SudokuLocalDatabaseTest {
 
     val record = LocalGameRecordEntity(
       localId = "rec-local-1",
+      variant = SudokuVariant.SAMURAI.name,
       difficulty = SudokuDifficulty.MEDIUM.name,
       elapsedSeconds = 210L,
       mistakes = 0L,
       hintsUsed = 1L,
-      score = 1950L,
+      score = 4100L,
       won = true,
       createdAtMillis = 2000L,
       pendingSync = true,
@@ -72,13 +79,35 @@ class SudokuLocalDatabaseTest {
 
     assertEquals(1, dao.getPendingActiveGames().size)
     assertEquals(1, dao.getPendingGameRecords().size)
-    assertEquals(1, dao.observeActiveGames().first().size)
-    assertEquals(1, dao.observeGameRecords().first().size)
+    assertEquals(SudokuVariant.KILLER.name, dao.observeActiveGames().first().first().variant)
+    assertEquals(SudokuVariant.SAMURAI.name, dao.observeGameRecords().first().first().variant)
 
-    dao.deleteActiveGame(SudokuDifficulty.EASY.docId)
+    dao.deleteActiveGame(active.difficultyId)
     dao.deleteGameRecord("rec-local-1")
 
     assertTrue(dao.getPendingActiveGames().isEmpty())
     assertTrue(dao.getPendingGameRecords().isEmpty())
+  }
+
+  @Test
+  fun storyProgress_persistsOfflineAndRoundTripsThroughRoom() = runBlocking {
+    val initial = StoryProgress(
+      highestUnlockedStage = 4,
+      totalXp = 620L,
+      currentStreak = 3,
+      stageStars = listOf(3, 2, 3) + List(17) { 0 },
+      stageBestScores = listOf(1200L, 1100L, 1400L) + List(17) { 0L },
+      stageBestTimes = listOf(80L, 130L, 150L) + List(17) { 0L },
+    )
+    val entity = initial.toLocalEntity(pendingSync = true)
+    dao.upsertStoryProgress(entity)
+
+    val loaded = dao.getStoryProgress()
+    assertTrue(loaded != null && loaded.pendingSync)
+    val roundTripped = loaded!!.toDomain()
+    assertEquals(4, roundTripped.highestUnlockedStage)
+    assertEquals(620L, roundTripped.totalXp)
+    assertEquals(3, roundTripped.starsFor(3))
+    assertEquals(130L, roundTripped.bestTimeFor(2))
   }
 }

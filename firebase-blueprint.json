@@ -2,12 +2,17 @@
   "entities": {
     "ActiveGame": {
       "title": "ActiveGame",
-      "description": "An in-progress Sudoku game saved per difficulty level for a user.",
+      "description": "An in-progress Sudoku game saved per variant and difficulty level for a user.",
       "type": "object",
       "properties": {
         "userId": {
           "type": "string",
           "description": "Authenticated user UID."
+        },
+        "variant": {
+          "type": "string",
+          "enum": ["CLASSIC", "KILLER", "IRREGULAR", "SAMURAI"],
+          "description": "Sudoku variant."
         },
         "difficulty": {
           "type": "string",
@@ -16,19 +21,23 @@
         },
         "puzzle": {
           "type": "string",
-          "description": "81-character initial puzzle string (0 for empty cells)."
+          "description": "Initial puzzle string (81 chars for 9x9 variants, 441 chars with '.' gaps for Samurai)."
         },
         "solution": {
           "type": "string",
-          "description": "81-character solved puzzle string (digits 1-9)."
+          "description": "Solved puzzle string (81 chars for 9x9 variants, 441 chars with '.' gaps for Samurai)."
         },
         "board": {
           "type": "string",
-          "description": "81-character current board state string (0 for empty cells)."
+          "description": "Current board state string (81 or 441 chars)."
+        },
+        "layoutData": {
+          "type": "string",
+          "description": "Serialized variant layout (Killer cages or Irregular 81-char region map)."
         },
         "notes": {
           "type": "array",
-          "description": "81 integers storing bitmask pencil notes (bits 0-8 for digits 1-9)."
+          "description": "81 or 441 integers storing bitmask pencil notes (bits 0-8 for digits 1-9)."
         },
         "elapsedSeconds": {
           "type": "integer",
@@ -60,10 +69,12 @@
       },
       "required": [
         "userId",
+        "variant",
         "difficulty",
         "puzzle",
         "solution",
         "board",
+        "layoutData",
         "notes",
         "elapsedSeconds",
         "mistakes",
@@ -81,6 +92,11 @@
         "userId": {
           "type": "string",
           "description": "Authenticated user UID."
+        },
+        "variant": {
+          "type": "string",
+          "enum": ["CLASSIC", "KILLER", "IRREGULAR", "SAMURAI"],
+          "description": "Sudoku variant."
         },
         "difficulty": {
           "type": "string",
@@ -115,17 +131,74 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+          "description": "Server timestamp on last update (FieldValue.serverTimestamp())."
         }
       },
       "required": [
         "userId",
+        "variant",
         "difficulty",
         "elapsedSeconds",
         "mistakes",
         "hintsUsed",
         "score",
         "won",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoryProgress": {
+      "title": "StoryProgress",
+      "description": "User's progressive Story Mode campaign state across the 20 alternating Sudoku stages.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID."
+        },
+        "highestUnlockedStage": {
+          "type": "integer",
+          "description": "Highest unlocked story stage (1-20)."
+        },
+        "totalXp": {
+          "type": "integer",
+          "description": "Accumulated Story Mode mastery XP."
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Consecutive zero-mistake story victories."
+        },
+        "stageStars": {
+          "type": "array",
+          "description": "20 integers (0-3) representing best stars earned per stage."
+        },
+        "stageBestScores": {
+          "type": "array",
+          "description": "20 integers representing best score per stage."
+        },
+        "stageBestTimes": {
+          "type": "array",
+          "description": "20 integers representing fastest completion time in seconds per stage."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "highestUnlockedStage",
+        "totalXp",
+        "currentStreak",
+        "stageStars",
+        "stageBestScores",
+        "stageBestTimes",
         "createdAt",
         "updatedAt"
       ]
@@ -136,13 +209,19 @@
       "schema": {
         "$ref": "#/entities/ActiveGame"
       },
-      "description": "User's active Sudoku games keyed by difficulty id (easy, medium, hard, expert)."
+      "description": "User's active Sudoku games keyed by variant and difficulty id (e.g. classic_easy, killer_hard, samurai_medium) or story_stage_{1..20}."
     },
     "/users/{userId}/gameRecords/{recordId}": {
       "schema": {
         "$ref": "#/entities/GameRecord"
       },
       "description": "User's completed Sudoku game history and statistics."
+    },
+    "/users/{userId}/storyProgress/{progressId}": {
+      "schema": {
+        "$ref": "#/entities/StoryProgress"
+      },
+      "description": "User's Story Mode campaign progression (docId: campaign)."
     }
   }
 }

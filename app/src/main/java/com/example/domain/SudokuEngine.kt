@@ -1,23 +1,39 @@
 package com.example.domain
 
+import kotlin.math.roundToLong
 import kotlin.random.Random
 
 data class GeneratedPuzzle(
+  val variant: SudokuVariant,
   val puzzle: String,
   val solution: String,
+  val layoutData: String = "",
 )
 
 object SudokuEngine {
-  private const val ALL_DIGITS_MASK = 0x1FF // bits 0..8 for digits 1..9
+  internal const val ALL_DIGITS_MASK = 0x1FF // bits 0..8 for digits 1..9
 
-  fun generatePuzzle(difficulty: SudokuDifficulty, random: Random = Random.Default): GeneratedPuzzle {
+  fun generatePuzzle(
+    difficulty: SudokuDifficulty,
+    variant: SudokuVariant = SudokuVariant.CLASSIC,
+    random: Random = Random.Default,
+  ): GeneratedPuzzle = when (variant) {
+    SudokuVariant.CLASSIC -> generateClassicPuzzle(difficulty, random)
+    SudokuVariant.KILLER -> SudokuVariantsEngine.generateKillerPuzzle(difficulty, random)
+    SudokuVariant.IRREGULAR -> SudokuVariantsEngine.generateIrregularPuzzle(difficulty, random)
+    SudokuVariant.SAMURAI -> SudokuVariantsEngine.generateSamuraiPuzzle(difficulty, random)
+  }
+
+  private fun generateClassicPuzzle(
+    difficulty: SudokuDifficulty,
+    random: Random,
+  ): GeneratedPuzzle {
     val solutionGrid = generateCompleteGrid(random)
-    val solutionStr = gridToString(solutionGrid)
+    val solutionStr = gridToString(solutionGrid, 81)
 
     var bestPuzzle = solutionGrid.copyOf()
     var bestClues = 81
 
-    // Run up to 3 quick attempts to hit target clue count while guaranteeing a unique solution
     repeat(3) {
       val candidate = digHolesUniquely(solutionGrid, difficulty.cluesCount, random)
       val clues = candidate.count { it != 0 }
@@ -27,25 +43,26 @@ object SudokuEngine {
       }
       if (bestClues <= difficulty.cluesCount) {
         return GeneratedPuzzle(
-          puzzle = gridToString(bestPuzzle),
+          variant = SudokuVariant.CLASSIC,
+          puzzle = gridToString(bestPuzzle, 81),
           solution = solutionStr,
         )
       }
     }
 
     return GeneratedPuzzle(
-      puzzle = gridToString(bestPuzzle),
+      variant = SudokuVariant.CLASSIC,
+      puzzle = gridToString(bestPuzzle, 81),
       solution = solutionStr,
     )
   }
 
-  private fun generateCompleteGrid(random: Random): IntArray {
+  internal fun generateCompleteGrid(random: Random): IntArray {
     val grid = IntArray(81)
     val rowMask = IntArray(9)
     val colMask = IntArray(9)
     val boxMask = IntArray(9)
 
-    // Pre-fill the 3 independent diagonal 3x3 boxes
     for (boxIdx in listOf(0, 4, 8)) {
       val startRow = (boxIdx / 3) * 3
       val startCol = (boxIdx % 3) * 3
@@ -67,7 +84,7 @@ object SudokuEngine {
     return grid
   }
 
-  private fun solveRandom(
+  internal fun solveRandom(
     grid: IntArray,
     rowMask: IntArray,
     colMask: IntArray,
@@ -217,9 +234,23 @@ object SudokuEngine {
     return count
   }
 
-  fun computeConflicts(board: IntArray): Set<Int> {
+  fun computeConflicts(
+    board: IntArray,
+    variant: SudokuVariant = SudokuVariant.CLASSIC,
+    cages: List<KillerCage> = emptyList(),
+    regions: IntArray? = null,
+  ): Set<Int> = when (variant) {
+    SudokuVariant.CLASSIC -> computeClassicConflicts(board)
+    SudokuVariant.KILLER -> SudokuVariantsEngine.computeKillerConflicts(board, cages)
+    SudokuVariant.IRREGULAR -> SudokuVariantsEngine.computeIrregularConflicts(
+      board = board,
+      regions = regions ?: SudokuVariantsEngine.defaultIrregularRegions(),
+    )
+    SudokuVariant.SAMURAI -> SudokuVariantsEngine.computeSamuraiConflicts(board)
+  }
+
+  internal fun computeClassicConflicts(board: IntArray): Set<Int> {
     val conflicts = HashSet<Int>()
-    // Rows & columns
     for (r in 0 until 9) {
       for (c1 in 0 until 9) {
         val idx1 = r * 9 + c1
@@ -248,7 +279,6 @@ object SudokuEngine {
         }
       }
     }
-    // 3x3 boxes
     for (box in 0 until 9) {
       val br = (box / 3) * 3
       val bc = (box % 3) * 3
@@ -275,28 +305,40 @@ object SudokuEngine {
     return conflicts
   }
 
-  fun computeDigitCounts(board: IntArray): IntArray {
+  fun computeDigitCounts(board: IntArray, variant: SudokuVariant = SudokuVariant.CLASSIC): IntArray {
     val counts = IntArray(10)
-    for (v in board) {
+    for (i in board.indices) {
+      if (variant == SudokuVariant.SAMURAI && !SudokuVariantsEngine.isSamuraiActiveIndex(i)) continue
+      val v = board[i]
       if (v in 1..9) counts[v]++
     }
     return counts
   }
 
-  fun stringToGrid(raw: String): IntArray {
-    val arr = IntArray(81)
-    for (i in 0 until minOf(81, raw.length)) {
+  fun stringToGrid(raw: String, totalCells: Int = 81): IntArray {
+    val arr = IntArray(totalCells) { idx ->
+      if (totalCells == 441 && !SudokuVariantsEngine.isSamuraiActiveIndex(idx)) -1 else 0
+    }
+    for (i in 0 until minOf(totalCells, raw.length)) {
+      if (totalCells == 441 && !SudokuVariantsEngine.isSamuraiActiveIndex(i)) {
+        arr[i] = -1
+        continue
+      }
       val ch = raw[i]
       arr[i] = if (ch in '1'..'9') ch - '0' else 0
     }
     return arr
   }
 
-  fun gridToString(grid: IntArray): String {
-    val sb = StringBuilder(81)
-    for (i in 0 until 81) {
-      val v = if (i < grid.size) grid[i] else 0
-      sb.append(if (v in 1..9) ('0' + v) else '0')
+  fun gridToString(grid: IntArray, totalCells: Int = grid.size): String {
+    val sb = StringBuilder(totalCells)
+    for (i in 0 until totalCells) {
+      if (totalCells == 441 && !SudokuVariantsEngine.isSamuraiActiveIndex(i)) {
+        sb.append('.')
+      } else {
+        val v = if (i < grid.size) grid[i] else 0
+        sb.append(if (v in 1..9) ('0' + v) else '0')
+      }
     }
     return sb.toString()
   }
@@ -306,16 +348,19 @@ object SudokuEngine {
     elapsedSeconds: Long,
     mistakes: Long,
     hintsUsed: Long,
+    variant: SudokuVariant = SudokuVariant.CLASSIC,
   ): Long {
-    val parSeconds = when (difficulty) {
+    val basePar = when (difficulty) {
       SudokuDifficulty.EASY -> 240L
       SudokuDifficulty.MEDIUM -> 420L
       SudokuDifficulty.HARD -> 660L
       SudokuDifficulty.EXPERT -> 960L
     }
+    val parSeconds = (basePar * variant.parTimeMultiplier).roundToLong()
     val timeBonus = maxOf(0L, (parSeconds - elapsedSeconds) * difficulty.timeBonusMultiplier)
+    val base = (difficulty.baseScore * variant.scoreMultiplier).roundToLong()
     val penalty = mistakes * 150L + hintsUsed * 200L
-    return maxOf(100L, difficulty.baseScore + timeBonus - penalty)
+    return maxOf(100L, base + timeBonus - penalty)
   }
 
   fun formatDuration(seconds: Long): String {
