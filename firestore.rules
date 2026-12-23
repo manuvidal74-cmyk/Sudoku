@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidDifficulty(d) {
+      return d is string && d in ['EASY', 'MEDIUM', 'HARD', 'EXPERT'];
+    }
+
+    function isValidGridString(s) {
+      return s is string && s.size() == 81 && s.matches('^[0-9]{81}$');
+    }
+
+    function isValidSolutionString(s) {
+      return s is string && s.size() == 81 && s.matches('^[1-9]{81}$');
+    }
+
+    function isValidNotes(n) {
+      return n is list && n.size() == 81 && n[0] is int && n[0] >= 0 && n[0] <= 511;
+    }
+
+    function isValidActiveGame(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidDifficulty(data.difficulty) &&
+             isValidGridString(data.puzzle) &&
+             isValidSolutionString(data.solution) &&
+             isValidGridString(data.board) &&
+             isValidNotes(data.notes) &&
+             data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 864000 &&
+             data.mistakes is int && data.mistakes >= 0 && data.mistakes <= 100 &&
+             data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 81 &&
+             data.status is string && data.status in ['IN_PROGRESS', 'COMPLETED'];
+    }
+
+    function isValidGameRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidDifficulty(data.difficulty) &&
+             data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 864000 &&
+             data.mistakes is int && data.mistakes >= 0 && data.mistakes <= 100 &&
+             data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 81 &&
+             data.score is int && data.score >= 0 && data.score <= 1000000 &&
+             data.won is bool;
+    }
+
+    match /users/{userId}/activeGames/{gameId} {
+      allow get: if isOwner(userId) && isValidId(gameId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(gameId) &&
+                       gameId in ['easy', 'medium', 'hard', 'expert'] &&
+                       incoming().keys().hasAll([
+                         'userId', 'difficulty', 'puzzle', 'solution', 'board',
+                         'notes', 'elapsedSeconds', 'mistakes', 'hintsUsed',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'difficulty', 'puzzle', 'solution', 'board',
+                         'notes', 'elapsedSeconds', 'mistakes', 'hintsUsed',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidActiveGame(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(gameId) &&
+                       existing().status == 'IN_PROGRESS' &&
+                       isValidActiveGame(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().difficulty == existing().difficulty &&
+                       incoming().puzzle == existing().puzzle &&
+                       incoming().solution == existing().solution &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'board', 'notes', 'elapsedSeconds', 'mistakes',
+                         'hintsUsed', 'status', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(gameId);
+    }
+
+    match /users/{userId}/gameRecords/{recordId} {
+      allow get: if isOwner(userId) && isValidId(recordId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(recordId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'difficulty', 'elapsedSeconds', 'mistakes',
+                         'hintsUsed', 'score', 'won', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'difficulty', 'elapsedSeconds', 'mistakes',
+                         'hintsUsed', 'score', 'won', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidGameRecord(incoming(), userId);
+
+      allow update: if false;
+
+      allow delete: if isOwner(userId) && isValidId(recordId);
+    }
+  }
+}

@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "ActiveGame": {
+      "title": "ActiveGame",
+      "description": "An in-progress Sudoku game saved per difficulty level for a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["EASY", "MEDIUM", "HARD", "EXPERT"],
+          "description": "Sudoku difficulty level."
+        },
+        "puzzle": {
+          "type": "string",
+          "description": "81-character initial puzzle string (0 for empty cells)."
+        },
+        "solution": {
+          "type": "string",
+          "description": "81-character solved puzzle string (digits 1-9)."
+        },
+        "board": {
+          "type": "string",
+          "description": "81-character current board state string (0 for empty cells)."
+        },
+        "notes": {
+          "type": "array",
+          "description": "81 integers storing bitmask pencil notes (bits 0-8 for digits 1-9)."
+        },
+        "elapsedSeconds": {
+          "type": "integer",
+          "description": "Elapsed active gameplay time in seconds."
+        },
+        "mistakes": {
+          "type": "integer",
+          "description": "Number of mistakes made in this game."
+        },
+        "hintsUsed": {
+          "type": "integer",
+          "description": "Number of hints used in this game."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["IN_PROGRESS", "COMPLETED"],
+          "description": "Current game status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "difficulty",
+        "puzzle",
+        "solution",
+        "board",
+        "notes",
+        "elapsedSeconds",
+        "mistakes",
+        "hintsUsed",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameRecord": {
+      "title": "GameRecord",
+      "description": "A finished Sudoku game record for user statistics and best times.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["EASY", "MEDIUM", "HARD", "EXPERT"],
+          "description": "Sudoku difficulty level."
+        },
+        "elapsedSeconds": {
+          "type": "integer",
+          "description": "Total completion time in seconds."
+        },
+        "mistakes": {
+          "type": "integer",
+          "description": "Mistakes made during the game."
+        },
+        "hintsUsed": {
+          "type": "integer",
+          "description": "Hints used during the game."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Calculated score for the completed game."
+        },
+        "won": {
+          "type": "boolean",
+          "description": "Whether the puzzle was solved."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "difficulty",
+        "elapsedSeconds",
+        "mistakes",
+        "hintsUsed",
+        "score",
+        "won",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/activeGames/{gameId}": {
+      "schema": {
+        "$ref": "#/entities/ActiveGame"
+      },
+      "description": "User's active Sudoku games keyed by difficulty id (easy, medium, hard, expert)."
+    },
+    "/users/{userId}/gameRecords/{recordId}": {
+      "schema": {
+        "$ref": "#/entities/GameRecord"
+      },
+      "description": "User's completed Sudoku game history and statistics."
+    }
+  }
+}
