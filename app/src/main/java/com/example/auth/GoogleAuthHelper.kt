@@ -99,7 +99,7 @@ fun onGoogleSignInClicked(
   onAuthSuccess: () -> Unit,
   onAuthError: (String) -> Unit,
   scope: CoroutineScope,
-  onAuthCancelled: () -> Unit = {},
+  onAuthCancelled: (String?) -> Unit = {},
 ) {
   val activity = context.findActivity() ?: run {
     onAuthError("No se pudo abrir el selector de cuentas sin una actividad activa.")
@@ -109,6 +109,12 @@ fun onGoogleSignInClicked(
     context.getString(R.string.default_web_client_id)
   } catch (_: Exception) {
     onAuthError("Falta la configuración de Google Sign-In (default_web_client_id).")
+    return
+  }
+
+  if (clientId.contains("ciplaceholder", ignoreCase = true)) {
+    Log.e("Auth", "CI placeholder Google client ID detected; real GOOGLE_SERVICES_JSON secret is missing.")
+    onAuthError(context.getString(R.string.auth_error_ci_placeholder))
     return
   }
 
@@ -125,11 +131,11 @@ fun onGoogleSignInClicked(
         Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
         onAuthSuccess()
       } else {
-        onAuthError("Tipo de credencial inesperado.")
+        onAuthError("Tipo de credencial inesperado: ${cred.type}")
       }
     } catch (e: GetCredentialCancellationException) {
       Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-      onAuthCancelled()
+      onAuthCancelled(e.localizedMessage)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {

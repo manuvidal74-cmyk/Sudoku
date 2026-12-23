@@ -6,6 +6,8 @@
     <string name="auth_subtitle">Lógica pura en cuatro niveles de dificultad, con notas, pistas inteligentes y tu progreso guardado en la nube.</string>
     <string name="auth_google_button">Iniciar sesión con Google</string>
     <string name="auth_error_generic">No se pudo iniciar sesión. Inténtalo de nuevo.</string>
+    <string name="auth_error_cancelled">No se completó el inicio de sesión con Google. Inténtalo de nuevo o juega sin conexión.</string>
+    <string name="auth_error_ci_placeholder">Esta compilación de GitHub no tiene los secretos de Firebase configurados (GOOGLE_SERVICES_JSON). Añádelos en GitHub o juega sin conexión.</string>
     <string name="auth_sign_out">Cerrar sesión</string>
     <string name="hero_title">Desafía tu mente</string>
     <string name="hero_subtitle">Elige tu nivel y resuelve tableros únicos generados al instante.</string>

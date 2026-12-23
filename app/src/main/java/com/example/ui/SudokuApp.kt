@@ -55,6 +55,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 private enum class AppTab {
   PLAY,
@@ -151,8 +152,15 @@ private fun MainSudokuContent(
       context = context,
       credentialManager = credentialManager,
       onAuthSuccess = onSignedInFromGuest,
-      onAuthError = { /* Error logged cleanly; user stays in offline mode safely */ },
+      onAuthError = { msg ->
+        scope.launch { snackbarHostState.showSnackbar(msg) }
+      },
       scope = scope,
+      onAuthCancelled = {
+        scope.launch {
+          snackbarHostState.showSnackbar(context.getString(R.string.auth_error_cancelled))
+        }
+      },
     )
   }
 

@@ -187,8 +187,13 @@ fun AuthScreen(
               errorMessage = msg
             },
             scope = scope,
-            onAuthCancelled = {
+            onAuthCancelled = { detail ->
               isSigningIn = false
+              errorMessage = if (detail.isNullOrBlank()) {
+                context.getString(R.string.auth_error_cancelled)
+              } else {
+                "${context.getString(R.string.auth_error_cancelled)} ($detail)"
+              }
             },
           )
         },
