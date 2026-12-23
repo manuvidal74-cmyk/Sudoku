@@ -131,7 +131,7 @@ fun AuthScreen(
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "4 NIVELES · ONLINE Y OFFLINE",
+            text = stringResource(R.string.auth_badge_modes),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             fontWeight = FontWeight.Bold,

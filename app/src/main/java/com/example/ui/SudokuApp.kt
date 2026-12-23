@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -274,6 +275,7 @@ private fun MainSudokuContent(
         if (activeBoard != null) {
           SudokuBoardScreen(
             state = activeBoard,
+            elapsedSecondsFlow = viewModel.elapsedSeconds,
             onSelectCell = viewModel::selectCell,
             onSelectSamuraiSubgrid = viewModel::selectSamuraiSubgrid,
             onToggleSamuraiOverview = viewModel::toggleSamuraiOverview,
@@ -290,46 +292,53 @@ private fun MainSudokuContent(
             modifier = Modifier.fillMaxSize(),
           )
         } else {
-          when (currentTab) {
-            AppTab.PLAY -> HomeScreen(
-              userDisplayName = userDisplayName,
-              isGuestMode = isGuestMode,
-              isOnline = isOnline,
-              isSyncing = isSyncing,
-              pendingSyncCount = pendingSyncCount,
-              activeGamesState = activeGamesState,
-              gameRecordsState = gameRecordsState,
-              storyProgress = storyProgress,
-              isGenerating = isGenerating,
-              onStartNewGame = viewModel::startNewGame,
-              onResumeGame = viewModel::resumeGame,
-              onOpenStoryMode = { currentTab = AppTab.STORY },
-              onConnectGoogle = connectGoogle,
-              onManualSync = viewModel::triggerManualSync,
-              onSignOut = {
-                signOut(
-                  credentialManager = credentialManager,
-                  scope = scope,
-                  onSignOutComplete = onSignedOut,
-                )
-              },
-              modifier = Modifier.fillMaxSize(),
-            )
+          Crossfade(
+            targetState = currentTab,
+            label = "main_tab_crossfade",
+            modifier = Modifier.fillMaxSize(),
+          ) { tab ->
+            when (tab) {
+              AppTab.PLAY -> HomeScreen(
+                userDisplayName = userDisplayName,
+                isGuestMode = isGuestMode,
+                isOnline = isOnline,
+                isSyncing = isSyncing,
+                pendingSyncCount = pendingSyncCount,
+                activeGamesState = activeGamesState,
+                gameRecordsState = gameRecordsState,
+                storyProgress = storyProgress,
+                isGenerating = isGenerating,
+                onStartNewGame = viewModel::startNewGame,
+                onStartStoryStage = viewModel::startStoryStage,
+                onResumeGame = viewModel::resumeGame,
+                onOpenStoryMode = { currentTab = AppTab.STORY },
+                onConnectGoogle = connectGoogle,
+                onManualSync = viewModel::triggerManualSync,
+                onSignOut = {
+                  signOut(
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    onSignOutComplete = onSignedOut,
+                  )
+                },
+                modifier = Modifier.fillMaxSize(),
+              )
 
-            AppTab.STORY -> StoryScreen(
-              storyProgress = storyProgress,
-              activeGamesState = activeGamesState,
-              isGenerating = isGenerating,
-              onStartStoryStage = viewModel::startStoryStage,
-              onResumeGame = viewModel::resumeGame,
-              modifier = Modifier.fillMaxSize(),
-            )
+              AppTab.STORY -> StoryScreen(
+                storyProgress = storyProgress,
+                activeGamesState = activeGamesState,
+                isGenerating = isGenerating,
+                onStartStoryStage = viewModel::startStoryStage,
+                onResumeGame = viewModel::resumeGame,
+                modifier = Modifier.fillMaxSize(),
+              )
 
-            AppTab.STATS -> StatsScreen(
-              gameRecordsState = gameRecordsState,
-              onClearHistory = viewModel::clearHistory,
-              modifier = Modifier.fillMaxSize(),
-            )
+              AppTab.STATS -> StatsScreen(
+                gameRecordsState = gameRecordsState,
+                onClearHistory = viewModel::clearHistory,
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
           }
         }
       }

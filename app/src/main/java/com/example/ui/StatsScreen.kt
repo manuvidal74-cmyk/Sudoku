@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -103,27 +104,34 @@ fun StatsScreen(
 
       is UiState.Success -> {
         val allRecords = gameRecordsState.data
-        val filtered = allRecords.filter { rec ->
-          val varMatch = selectedVariantFilter == null ||
-            SudokuVariant.fromRaw(rec.variant) == selectedVariantFilter
-          val diffMatch = selectedDifficultyFilter == null ||
-            SudokuDifficulty.fromRaw(rec.difficulty) == selectedDifficultyFilter
-          varMatch && diffMatch
+        val filtered = remember(allRecords, selectedVariantFilter, selectedDifficultyFilter) {
+          allRecords.filter { rec ->
+            val varMatch = selectedVariantFilter == null ||
+              SudokuVariant.fromRaw(rec.variant) == selectedVariantFilter
+            val diffMatch = selectedDifficultyFilter == null ||
+              SudokuDifficulty.fromRaw(rec.difficulty) == selectedDifficultyFilter
+            varMatch && diffMatch
+          }
         }
-        val wonRecords = filtered.filter { it.won }
-        val bestScore = wonRecords.maxOfOrNull { it.score } ?: 0L
-        val avgTime = if (wonRecords.isNotEmpty()) {
-          wonRecords.sumOf { it.elapsedSeconds } / wonRecords.size
-        } else 0L
+        val wonRecords = remember(filtered) { filtered.filter { it.won } }
+        val bestScore = remember(wonRecords) { wonRecords.maxOfOrNull { it.score } ?: 0L }
+        val avgTime = remember(wonRecords) {
+          if (wonRecords.isNotEmpty()) wonRecords.sumOf { it.elapsedSeconds } / wonRecords.size else 0L
+        }
+        val winsByVariant = remember(allRecords) {
+          SudokuVariant.entries.associateWith { variant ->
+            allRecords.count { it.won && SudokuVariant.fromRaw(it.variant) == variant }
+          }
+        }
 
         LazyColumn(
           modifier = Modifier
             .widthIn(max = 640.dp)
             .fillMaxSize(),
-          contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+          contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
           verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-          item {
+          item(key = "stats_header") {
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
@@ -131,7 +139,8 @@ fun StatsScreen(
             ) {
               Text(
                 text = stringResource(R.string.stats_title),
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
               )
               if (allRecords.isNotEmpty()) {
@@ -149,76 +158,132 @@ fun StatsScreen(
             }
           }
 
-          item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                  FilterChip(
-                    selected = selectedVariantFilter == null,
-                    onClick = { selectedVariantFilter = null },
-                    label = { Text(stringResource(R.string.stats_filter_all_variants)) },
-                    modifier = Modifier.testTag("stats_variant_all"),
-                  )
-                }
-                items(SudokuVariant.entries, key = { it.id }) { variant ->
-                  FilterChip(
-                    selected = selectedVariantFilter == variant,
-                    onClick = { selectedVariantFilter = variant },
-                    label = { Text(variantLabel(variant)) },
-                    modifier = Modifier.testTag("stats_variant_${variant.id}"),
-                  )
-                }
-              }
-
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                  FilterChip(
-                    selected = selectedDifficultyFilter == null,
-                    onClick = { selectedDifficultyFilter = null },
-                    label = { Text(stringResource(R.string.stats_filter_all)) },
-                    modifier = Modifier.testTag("stats_filter_all"),
-                  )
-                }
-                items(SudokuDifficulty.entries, key = { it.docId }) { diff ->
-                  FilterChip(
-                    selected = selectedDifficultyFilter == diff,
-                    onClick = { selectedDifficultyFilter = diff },
-                    label = { Text(difficultyLabel(diff)) },
-                    modifier = Modifier.testTag("stats_filter_${diff.docId}"),
-                  )
-                }
-              }
-            }
-          }
-
-          item {
-            Row(
+          // Unified Analytics & Filter Dashboard Card
+          item(key = "stats_dashboard_card") {
+            Card(
+              shape = RoundedCornerShape(22.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              StatSummaryCard(
-                icon = Icons.Filled.EmojiEvents,
-                label = stringResource(R.string.stats_won),
-                value = wonRecords.size.toString(),
-                modifier = Modifier.weight(1f),
-              )
-              StatSummaryCard(
-                icon = Icons.Filled.Star,
-                label = stringResource(R.string.stats_best_score),
-                value = bestScore.toString(),
-                modifier = Modifier.weight(1f),
-              )
-              StatSummaryCard(
-                icon = Icons.Filled.Timer,
-                label = stringResource(R.string.stats_avg_time),
-                value = if (wonRecords.isNotEmpty()) SudokuEngine.formatDuration(avgTime) else "--:--",
-                modifier = Modifier.weight(1f),
-              )
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                      FilterChip(
+                        selected = selectedVariantFilter == null,
+                        onClick = { selectedVariantFilter = null },
+                        label = { Text(stringResource(R.string.stats_filter_all_variants)) },
+                        modifier = Modifier.testTag("stats_variant_all"),
+                      )
+                    }
+                    items(SudokuVariant.entries, key = { it.id }) { variant ->
+                      FilterChip(
+                        selected = selectedVariantFilter == variant,
+                        onClick = { selectedVariantFilter = variant },
+                        label = { Text(variantLabel(variant)) },
+                        modifier = Modifier.testTag("stats_variant_${variant.id}"),
+                      )
+                    }
+                  }
+
+                  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                      FilterChip(
+                        selected = selectedDifficultyFilter == null,
+                        onClick = { selectedDifficultyFilter = null },
+                        label = { Text(stringResource(R.string.stats_filter_all)) },
+                        modifier = Modifier.testTag("stats_filter_all"),
+                      )
+                    }
+                    items(SudokuDifficulty.entries, key = { it.docId }) { diff ->
+                      FilterChip(
+                        selected = selectedDifficultyFilter == diff,
+                        onClick = { selectedDifficultyFilter = diff },
+                        label = { Text(difficultyLabel(diff)) },
+                        modifier = Modifier.testTag("stats_filter_${diff.docId}"),
+                      )
+                    }
+                  }
+                }
+
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  StatMetricTile(
+                    icon = Icons.Filled.EmojiEvents,
+                    label = stringResource(R.string.stats_won),
+                    value = wonRecords.size.toString(),
+                    modifier = Modifier.weight(1f),
+                  )
+                  StatMetricTile(
+                    icon = Icons.Filled.Star,
+                    label = stringResource(R.string.stats_best_score),
+                    value = bestScore.toString(),
+                    modifier = Modifier.weight(1f),
+                  )
+                  StatMetricTile(
+                    icon = Icons.Filled.Timer,
+                    label = stringResource(R.string.stats_avg_time),
+                    value = if (wonRecords.isNotEmpty()) SudokuEngine.formatDuration(avgTime) else "--:--",
+                    modifier = Modifier.weight(1f),
+                  )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Text(
+                    text = stringResource(R.string.stats_breakdown_title),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    for (variant in SudokuVariant.entries) {
+                      Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                      ) {
+                        Column(
+                          modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                          horizontalAlignment = Alignment.CenterHorizontally,
+                          verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                          Text(
+                            text = (winsByVariant[variant] ?: 0).toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                          )
+                          Text(
+                            text = variantLabel(variant),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
 
           if (filtered.isEmpty()) {
-            item {
+            item(key = "stats_empty") {
               Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -252,14 +317,18 @@ fun StatsScreen(
               }
             }
           } else {
-            item {
+            item(key = "stats_history_header") {
               Text(
                 text = stringResource(R.string.stats_history_title),
                 style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
               )
             }
-            items(filtered, key = { it.id.ifBlank { "${it.variant}_${it.difficulty}_${it.elapsedSeconds}_${it.score}" } }) { record ->
+            items(
+              filtered,
+              key = { it.id.ifBlank { "${it.variant}_${it.difficulty}_${it.elapsedSeconds}_${it.score}_${it.createdAt?.seconds ?: 0L}" } },
+            ) { record ->
               RecordRowCard(record)
             }
           }
@@ -294,34 +363,33 @@ fun StatsScreen(
 }
 
 @Composable
-private fun StatSummaryCard(
+private fun StatMetricTile(
   icon: ImageVector,
   label: String,
   value: String,
   modifier: Modifier = Modifier,
 ) {
-  Card(
-    shape = RoundedCornerShape(18.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
     modifier = modifier,
   ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(14.dp),
+        .padding(horizontal = 8.dp, vertical = 12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       Icon(
         imageVector = icon,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(20.dp),
+        modifier = Modifier.size(18.dp),
       )
       Text(
         text = value,
-        style = MaterialTheme.typography.titleLarge,
+        style = MaterialTheme.typography.titleMedium,
         fontFamily = JetBrainsMonoFamily,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface,
@@ -331,6 +399,7 @@ private fun StatSummaryCard(
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
+        maxLines = 1,
       )
     }
   }
@@ -356,7 +425,7 @@ private fun RecordRowCard(record: GameRecord) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(16.dp),
+        .padding(horizontal = 16.dp, vertical = 12.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -390,7 +459,7 @@ private fun RecordRowCard(record: GameRecord) {
         )
         Text(
           text = SudokuEngine.formatDuration(record.elapsedSeconds),
-          style = MaterialTheme.typography.bodyMedium,
+          style = MaterialTheme.typography.bodySmall,
           fontFamily = JetBrainsMonoFamily,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

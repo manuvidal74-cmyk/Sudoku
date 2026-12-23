@@ -251,57 +251,62 @@ object SudokuEngine {
 
   internal fun computeClassicConflicts(board: IntArray): Set<Int> {
     val conflicts = HashSet<Int>()
+    val firstSeen = IntArray(10)
+
     for (r in 0 until 9) {
-      for (c1 in 0 until 9) {
-        val idx1 = r * 9 + c1
-        val v = board[idx1]
-        if (v == 0) continue
-        for (c2 in c1 + 1 until 9) {
-          val idx2 = r * 9 + c2
-          if (board[idx2] == v) {
-            conflicts.add(idx1)
-            conflicts.add(idx2)
-          }
+      firstSeen.fill(-1)
+      val rowOffset = r * 9
+      for (c in 0 until 9) {
+        val idx = rowOffset + c
+        val v = board[idx]
+        if (v !in 1..9) continue
+        val prev = firstSeen[v]
+        if (prev >= 0) {
+          conflicts.add(prev)
+          conflicts.add(idx)
+        } else {
+          firstSeen[v] = idx
         }
       }
     }
+
     for (c in 0 until 9) {
-      for (r1 in 0 until 9) {
-        val idx1 = r1 * 9 + c
-        val v = board[idx1]
-        if (v == 0) continue
-        for (r2 in r1 + 1 until 9) {
-          val idx2 = r2 * 9 + c
-          if (board[idx2] == v) {
-            conflicts.add(idx1)
-            conflicts.add(idx2)
-          }
+      firstSeen.fill(-1)
+      for (r in 0 until 9) {
+        val idx = r * 9 + c
+        val v = board[idx]
+        if (v !in 1..9) continue
+        val prev = firstSeen[v]
+        if (prev >= 0) {
+          conflicts.add(prev)
+          conflicts.add(idx)
+        } else {
+          firstSeen[v] = idx
         }
       }
     }
+
     for (box in 0 until 9) {
+      firstSeen.fill(-1)
       val br = (box / 3) * 3
       val bc = (box % 3) * 3
-      val cells = IntArray(9)
-      var k = 0
       for (dr in 0 until 3) {
+        val rowOffset = (br + dr) * 9
         for (dc in 0 until 3) {
-          cells[k++] = (br + dr) * 9 + (bc + dc)
-        }
-      }
-      for (i in 0 until 9) {
-        val idx1 = cells[i]
-        val v = board[idx1]
-        if (v == 0) continue
-        for (j in i + 1 until 9) {
-          val idx2 = cells[j]
-          if (board[idx2] == v) {
-            conflicts.add(idx1)
-            conflicts.add(idx2)
+          val idx = rowOffset + bc + dc
+          val v = board[idx]
+          if (v !in 1..9) continue
+          val prev = firstSeen[v]
+          if (prev >= 0) {
+            conflicts.add(prev)
+            conflicts.add(idx)
+          } else {
+            firstSeen[v] = idx
           }
         }
       }
     }
+
     return conflicts
   }
 

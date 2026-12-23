@@ -51,8 +51,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.SamuraiSubgrid
 import com.example.domain.StoryCampaign
@@ -61,10 +63,12 @@ import com.example.domain.SudokuEngine
 import com.example.domain.SudokuVariant
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalSudokuBoardColors
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun SudokuBoardScreen(
   state: BoardUiState,
+  elapsedSecondsFlow: StateFlow<Long>,
   onSelectCell: (Int) -> Unit,
   onSelectSamuraiSubgrid: (SamuraiSubgrid) -> Unit,
   onToggleSamuraiOverview: () -> Unit,
@@ -91,6 +95,7 @@ fun SudokuBoardScreen(
   ) {
     BoardTopBar(
       state = state,
+      elapsedSecondsFlow = elapsedSecondsFlow,
       onBack = onBack,
       onShowRules = { showRulesSheet = true },
       onTogglePause = onTogglePause,
@@ -392,6 +397,7 @@ private fun MetricMini(label: String, value: String) {
 @Composable
 private fun BoardTopBar(
   state: BoardUiState,
+  elapsedSecondsFlow: StateFlow<Long>,
   onBack: () -> Unit,
   onShowRules: () -> Unit,
   onTogglePause: () -> Unit,
@@ -408,7 +414,7 @@ private fun BoardTopBar(
     modifier = Modifier
       .widthIn(max = 640.dp)
       .fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     IconButton(
@@ -424,6 +430,7 @@ private fun BoardTopBar(
     Surface(
       color = badgeBg,
       shape = RoundedCornerShape(10.dp),
+      modifier = Modifier.weight(1f, fill = false),
     ) {
       val badgePrefix = state.storyStageId?.let { "E$it · " }.orEmpty()
       Text(
@@ -431,9 +438,13 @@ private fun BoardTopBar(
         style = MaterialTheme.typography.labelMedium,
         color = badgeFg,
         fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
       )
     }
+
+    Spacer(modifier = Modifier.weight(1f))
 
     Text(
       text = if (state.continuedAfterMistakes) {
@@ -443,16 +454,11 @@ private fun BoardTopBar(
       },
       style = MaterialTheme.typography.labelMedium,
       color = if (state.mistakes > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
     )
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-      Text(
-        text = SudokuEngine.formatDuration(state.elapsedSeconds),
-        style = MaterialTheme.typography.titleSmall,
-        fontFamily = JetBrainsMonoFamily,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onBackground,
-      )
+      BoardTimerText(elapsedSecondsFlow = elapsedSecondsFlow)
       IconButton(
         onClick = onShowRules,
         modifier = Modifier.testTag("board_rules_button"),
@@ -473,6 +479,19 @@ private fun BoardTopBar(
       }
     }
   }
+}
+
+@Composable
+private fun BoardTimerText(elapsedSecondsFlow: StateFlow<Long>) {
+  val elapsedSeconds by elapsedSecondsFlow.collectAsStateWithLifecycle()
+  Text(
+    text = SudokuEngine.formatDuration(elapsedSeconds),
+    style = MaterialTheme.typography.titleSmall,
+    fontFamily = JetBrainsMonoFamily,
+    fontWeight = FontWeight.Bold,
+    color = MaterialTheme.colorScheme.onBackground,
+    maxLines = 1,
+  )
 }
 
 @Composable

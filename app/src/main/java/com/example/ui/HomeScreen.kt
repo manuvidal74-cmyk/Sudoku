@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,17 +13,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CloudDone
@@ -34,14 +37,16 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -91,6 +96,7 @@ fun HomeScreen(
   storyProgress: StoryProgress,
   isGenerating: Boolean,
   onStartNewGame: (SudokuDifficulty, SudokuVariant) -> Unit,
+  onStartStoryStage: (Int) -> Unit,
   onResumeGame: (ActiveGame) -> Unit,
   onOpenStoryMode: () -> Unit,
   onConnectGoogle: () -> Unit,
@@ -99,26 +105,48 @@ fun HomeScreen(
   modifier: Modifier = Modifier,
 ) {
   var selectedVariant by rememberSaveable { mutableStateOf(SudokuVariant.CLASSIC) }
+  var selectedDifficulty by rememberSaveable { mutableStateOf(SudokuDifficulty.EASY) }
   var rulesSheetVariant by remember { mutableStateOf<SudokuVariant?>(null) }
 
   val activeGames = (activeGamesState as? UiState.Success)?.data.orEmpty()
-  val freePlayActiveGames = activeGames.filter { StoryCampaign.parseStageIdFromDocId(it.id) == null }
   val gameRecords = (gameRecordsState as? UiState.Success)?.data.orEmpty()
 
-  val activeForSelectedVariant = freePlayActiveGames
-    .filter { SudokuVariant.fromRaw(it.variant) == selectedVariant }
-    .associateBy { SudokuDifficulty.fromRaw(it.difficulty) }
-
-  val bestTimeByDifficulty = SudokuDifficulty.entries.associateWith { diff ->
-    gameRecords
-      .filter {
-        it.won &&
-          SudokuVariant.fromRaw(it.variant) == selectedVariant &&
-          SudokuDifficulty.fromRaw(it.difficulty) == diff
-      }
-      .minOfOrNull { it.elapsedSeconds }
+  val freePlayActiveGames = remember(activeGames) {
+    activeGames.filter { StoryCampaign.parseStageIdFromDocId(it.id) == null }
   }
-  val latestActive = freePlayActiveGames.maxByOrNull { it.updatedAt?.seconds ?: 0L }
+  val storyActiveByStage = remember(activeGames) {
+    activeGames.mapNotNull { game ->
+      val sid = StoryCampaign.parseStageIdFromDocId(game.id)
+      if (sid != null) sid to game else null
+    }.toMap()
+  }
+  val activeVariantsWithSaves = remember(freePlayActiveGames) {
+    freePlayActiveGames.map { SudokuVariant.fromRaw(it.variant) }.toSet()
+  }
+  val activeForSelectedVariant = remember(freePlayActiveGames, selectedVariant) {
+    freePlayActiveGames
+      .filter { SudokuVariant.fromRaw(it.variant) == selectedVariant }
+      .associateBy { SudokuDifficulty.fromRaw(it.difficulty) }
+  }
+  val bestTimeByDifficulty = remember(gameRecords, selectedVariant) {
+    SudokuDifficulty.entries.associateWith { diff ->
+      gameRecords
+        .filter {
+          it.won &&
+            SudokuVariant.fromRaw(it.variant) == selectedVariant &&
+            SudokuDifficulty.fromRaw(it.difficulty) == diff
+        }
+        .minOfOrNull { it.elapsedSeconds }
+    }
+  }
+  val latestFreeActive = remember(freePlayActiveGames) {
+    freePlayActiveGames.maxByOrNull { it.updatedAt?.seconds ?: 0L }
+  }
+
+  val targetStoryStageId = remember(storyProgress, storyActiveByStage) {
+    storyActiveByStage.keys.maxOrNull() ?: storyProgress.highestUnlockedStage
+  }
+  val targetStoryActive = storyActiveByStage[targetStoryStageId]
 
   Box(
     modifier = modifier.fillMaxSize(),
@@ -128,367 +156,62 @@ fun HomeScreen(
       modifier = Modifier
         .widthIn(max = 640.dp)
         .fillMaxSize(),
-      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
+      contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = stringResource(R.string.app_name),
-              style = MaterialTheme.typography.displaySmall,
-              color = MaterialTheme.colorScheme.onBackground,
-            )
-            if (!isGuestMode && userDisplayName.isNotBlank()) {
-              Text(
-                text = userDisplayName,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            } else if (isGuestMode) {
-              Text(
-                text = stringResource(R.string.offline_banner_title),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.secondary,
-              )
-            }
-          }
-
-          if (isGuestMode) {
-            OutlinedButton(
-              onClick = onConnectGoogle,
-              shape = RoundedCornerShape(14.dp),
-              modifier = Modifier
-                .height(48.dp)
-                .testTag("connect_google_header_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.AccountCircle,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(stringResource(R.string.action_connect_google))
-            }
-          } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              IconButton(
-                onClick = onManualSync,
-                modifier = Modifier.testTag("sync_status_button"),
-              ) {
-                if (isSyncing) {
-                  CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else {
-                  Icon(
-                    imageVector = when {
-                      !isOnline -> Icons.Filled.CloudOff
-                      pendingSyncCount > 0 -> Icons.Filled.CloudSync
-                      else -> Icons.Filled.CloudDone
-                    },
-                    contentDescription = stringResource(R.string.status_cloud_synced),
-                    tint = if (isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                  )
-                }
-              }
-              IconButton(
-                onClick = onSignOut,
-                modifier = Modifier.testTag("sign_out_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Filled.Logout,
-                  contentDescription = stringResource(R.string.cd_sign_out),
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-          }
-        }
-      }
-
-      if (isGuestMode || !isOnline || pendingSyncCount > 0) {
-        item {
-          SyncStatusBanner(
-            isGuestMode = isGuestMode,
-            isOnline = isOnline,
-            isSyncing = isSyncing,
-            pendingSyncCount = pendingSyncCount,
-            onConnectGoogle = onConnectGoogle,
-            onManualSync = onManualSync,
-          )
-        }
-      }
-
-      item {
-        Card(
-          shape = RoundedCornerShape(24.dp),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(164.dp),
-          ) {
-            Image(
-              painter = painterResource(id = R.drawable.img_sudoku_hero),
-              contentDescription = stringResource(R.string.cd_hero_banner),
-              contentScale = ContentScale.Crop,
-              modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(24.dp)),
-            )
-            Box(
-              modifier = Modifier
-                .fillMaxSize()
-                .background(
-                  Brush.verticalGradient(
-                    colors = listOf(
-                      Color.Black.copy(alpha = 0.08f),
-                      Color.Black.copy(alpha = 0.75f),
-                    )
-                  )
-                ),
-            )
-            Column(
-              modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(18.dp),
-            ) {
-              Text(
-                text = stringResource(R.string.hero_title),
-                style = MaterialTheme.typography.headlineSmall,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-              )
-              Spacer(modifier = Modifier.height(4.dp))
-              Text(
-                text = stringResource(R.string.hero_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.9f),
-              )
-            }
-          }
-        }
-      }
-
-      item {
-        val currentStage = StoryCampaign.stageById(storyProgress.highestUnlockedStage)
-        Surface(
-          onClick = onOpenStoryMode,
-          shape = RoundedCornerShape(20.dp),
-          color = MaterialTheme.colorScheme.secondaryContainer,
-          tonalElevation = 1.dp,
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_story_banner_card"),
-        ) {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Icon(
-              imageVector = Icons.Filled.AutoStories,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(28.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = stringResource(R.string.story_home_card_title, storyProgress.highestUnlockedStage),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-              )
-              if (currentStage != null) {
-                Text(
-                  text = "${currentStage.title} · ${variantLabel(currentStage.variant)} (${difficultyLabel(currentStage.difficulty)})",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
-            }
-            OutlinedButton(
-              onClick = onOpenStoryMode,
-              shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.height(48.dp),
-            ) {
-              Text(stringResource(R.string.story_home_card_cta))
-            }
-          }
-        }
-      }
-
-      if (latestActive != null) {
-        item {
-          val activeVar = SudokuVariant.fromRaw(latestActive.variant)
-          val diff = SudokuDifficulty.fromRaw(latestActive.difficulty)
-          val filled = latestActive.board.count { it in '1'..'9' }
-          val totalActive = activeVar.activeCellsCount
-          val progress = (filled / totalActive.toFloat()).coerceIn(0f, 1f)
-
-          Text(
-            text = stringResource(R.string.continue_section_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-          )
-          Spacer(modifier = Modifier.height(8.dp))
-          Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ),
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("continue_featured_card"),
-          ) {
-            Column(
-              modifier = Modifier.padding(18.dp),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = "${variantLabel(activeVar)} · ${difficultyLabel(diff)}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontWeight = FontWeight.Bold,
-                  )
-                  Text(
-                    text = "$filled/$totalActive casillas · ${SudokuEngine.formatDuration(latestActive.elapsedSeconds)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = JetBrainsMonoFamily,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                  )
-                }
-                Button(
-                  onClick = { onResumeGame(latestActive) },
-                  enabled = !isGenerating,
-                  shape = RoundedCornerShape(14.dp),
-                  modifier = Modifier.testTag("continue_featured_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                  )
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text(text = stringResource(R.string.action_continue))
-                }
-              }
-              LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(6.dp)
-                  .clip(RoundedCornerShape(3.dp)),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f),
-              )
-            }
-          }
-        }
-      }
-
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = stringResource(R.string.variants_section_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-          )
-          TextButton(
-            onClick = { rulesSheetVariant = selectedVariant },
-            modifier = Modifier
-              .height(48.dp)
-              .testTag("open_rules_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(stringResource(R.string.rules_button_label))
-          }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        val rows = SudokuVariant.entries.chunked(2)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          for (rowVariants in rows) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              for (variant in rowVariants) {
-                VariantSelectorCard(
-                  variant = variant,
-                  selected = variant == selectedVariant,
-                  onSelect = { selectedVariant = variant },
-                  onShowRules = { rulesSheetVariant = variant },
-                  modifier = Modifier.weight(1f),
-                )
-              }
-            }
-          }
-        }
-      }
-
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "${stringResource(R.string.levels_section_title)} · ${variantLabel(selectedVariant)}",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-          )
-          if (isGenerating) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(20.dp),
-              strokeWidth = 2.dp,
-            )
-          }
-        }
-      }
-
-      items(SudokuDifficulty.entries, key = { "${selectedVariant.id}_${it.docId}" }) { difficulty ->
-        DifficultyCard(
-          variant = selectedVariant,
-          difficulty = difficulty,
-          activeGame = activeForSelectedVariant[difficulty],
-          bestTimeSeconds = bestTimeByDifficulty[difficulty],
-          isGenerating = isGenerating,
-          onStartNew = { onStartNewGame(difficulty, selectedVariant) },
-          onResume = { active -> onResumeGame(active) },
+      item(key = "header") {
+        GameHubHeader(
+          userDisplayName = userDisplayName,
+          isGuestMode = isGuestMode,
+          isOnline = isOnline,
+          isSyncing = isSyncing,
+          pendingSyncCount = pendingSyncCount,
+          onConnectGoogle = onConnectGoogle,
+          onManualSync = onManualSync,
+          onSignOut = onSignOut,
         )
       }
 
-      item {
-        Spacer(modifier = Modifier.height(12.dp))
+      if (latestFreeActive != null) {
+        item(key = "continue_active") {
+          ContinueActiveCard(
+            activeGame = latestFreeActive,
+            isGenerating = isGenerating,
+            onResumeGame = onResumeGame,
+          )
+        }
+      }
+
+      item(key = "featured_story_hero") {
+        FeaturedStoryHeroCard(
+          storyProgress = storyProgress,
+          targetStageId = targetStoryStageId,
+          targetActiveGame = targetStoryActive,
+          isGenerating = isGenerating,
+          onStartStoryStage = { onStartStoryStage(targetStoryStageId) },
+          onResumeGame = onResumeGame,
+          onOpenStoryMode = onOpenStoryMode,
+        )
+      }
+
+      item(key = "quick_play_console") {
+        QuickPlayConsoleCard(
+          selectedVariant = selectedVariant,
+          selectedDifficulty = selectedDifficulty,
+          activeVariantsWithSaves = activeVariantsWithSaves,
+          activeForSelectedVariant = activeForSelectedVariant,
+          bestTimeByDifficulty = bestTimeByDifficulty,
+          isGenerating = isGenerating,
+          onSelectVariant = { selectedVariant = it },
+          onSelectDifficulty = { selectedDifficulty = it },
+          onShowRules = { rulesSheetVariant = selectedVariant },
+          onStartNewGame = { onStartNewGame(selectedDifficulty, selectedVariant) },
+          onResumeGame = onResumeGame,
+        )
+      }
+
+      item(key = "bottom_spacer") {
+        Spacer(modifier = Modifier.height(8.dp))
       }
     }
   }
@@ -503,157 +226,185 @@ fun HomeScreen(
 }
 
 @Composable
-private fun VariantSelectorCard(
-  variant: SudokuVariant,
-  selected: Boolean,
-  onSelect: () -> Unit,
-  onShowRules: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val containerColor = if (selected) {
-    MaterialTheme.colorScheme.primaryContainer
-  } else {
-    MaterialTheme.colorScheme.surface
-  }
-  val contentColor = if (selected) {
-    MaterialTheme.colorScheme.onPrimaryContainer
-  } else {
-    MaterialTheme.colorScheme.onSurface
-  }
-  val border = if (selected) {
-    BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-  } else {
-    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-  }
-
-  Surface(
-    onClick = onSelect,
-    shape = RoundedCornerShape(18.dp),
-    color = containerColor,
-    border = border,
-    tonalElevation = if (selected) 2.dp else 1.dp,
-    modifier = modifier.testTag("variant_card_${variant.id}"),
-  ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(start = 14.dp, end = 40.dp, top = 12.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Icon(
-          imageVector = variantIcon(variant),
-          contentDescription = null,
-          tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.size(22.dp),
-        )
-        Text(
-          text = variantLabel(variant),
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.Bold,
-          color = contentColor,
-        )
-        Text(
-          text = variantShortDescription(variant),
-          style = MaterialTheme.typography.labelSmall,
-          color = contentColor.copy(alpha = 0.78f),
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-
-      IconButton(
-        onClick = onShowRules,
-        modifier = Modifier
-          .align(Alignment.TopEnd)
-          .testTag("variant_rules_${variant.id}"),
-      ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-          contentDescription = "${stringResource(R.string.cd_rules)} (${variantLabel(variant)})",
-          tint = contentColor.copy(alpha = 0.7f),
-          modifier = Modifier.size(18.dp),
-        )
-      }
-    }
-  }
-}
-
-private fun variantIcon(variant: SudokuVariant): ImageVector = when (variant) {
-  SudokuVariant.CLASSIC -> Icons.Filled.GridOn
-  SudokuVariant.KILLER -> Icons.Filled.Calculate
-  SudokuVariant.IRREGULAR -> Icons.Filled.Extension
-  SudokuVariant.SAMURAI -> Icons.Filled.Dashboard
-}
-
-@Composable
-private fun SyncStatusBanner(
+private fun GameHubHeader(
+  userDisplayName: String,
   isGuestMode: Boolean,
   isOnline: Boolean,
   isSyncing: Boolean,
   pendingSyncCount: Int,
   onConnectGoogle: () -> Unit,
   onManualSync: () -> Unit,
+  onSignOut: () -> Unit,
 ) {
-  Surface(
-    color = MaterialTheme.colorScheme.secondaryContainer,
-    shape = RoundedCornerShape(16.dp),
-    modifier = Modifier
-      .fillMaxWidth()
-      .testTag("offline_sync_banner"),
+  var showAccountMenu by remember { mutableStateOf(false) }
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
   ) {
     Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(14.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.weight(1f),
     ) {
-      Icon(
-        imageVector = if (isOnline) Icons.Filled.CloudSync else Icons.Filled.CloudOff,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.size(22.dp),
-      )
-      Column(modifier = Modifier.weight(1f)) {
+      Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.size(44.dp),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Filled.GridOn,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp),
+          )
+        }
+      }
+      Column {
+        Text(
+          text = stringResource(R.string.app_name),
+          style = MaterialTheme.typography.headlineSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onBackground,
+        )
         Text(
           text = when {
-            isSyncing -> stringResource(R.string.sync_in_progress)
-            isGuestMode -> stringResource(R.string.offline_banner_title)
-            !isOnline -> stringResource(R.string.offline_banner_title)
-            else -> stringResource(R.string.pending_sync_count_format, pendingSyncCount)
+            isGuestMode -> stringResource(R.string.home_sync_local)
+            userDisplayName.isNotBlank() -> userDisplayName
+            else -> stringResource(R.string.home_sync_synced)
           },
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSecondaryContainer,
-          fontWeight = FontWeight.Bold,
-        )
-        Text(
-          text = if (isGuestMode) {
-            stringResource(R.string.offline_guest_subtitle)
-          } else {
-            stringResource(R.string.offline_signed_in_subtitle)
-          },
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
-      if (isGuestMode && isOnline) {
-        Button(
-          onClick = onConnectGoogle,
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier
-            .height(48.dp)
-            .testTag("connect_google_banner_button"),
+    }
+
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      val syncLabel = when {
+        isSyncing -> "…"
+        isGuestMode -> stringResource(R.string.action_connect_google)
+        !isOnline -> stringResource(R.string.home_sync_offline)
+        pendingSyncCount > 0 -> stringResource(R.string.home_sync_pending, pendingSyncCount)
+        else -> stringResource(R.string.home_sync_synced)
+      }
+      val syncIcon = when {
+        isGuestMode -> Icons.Filled.AccountCircle
+        !isOnline -> Icons.Filled.CloudOff
+        pendingSyncCount > 0 -> Icons.Filled.CloudSync
+        else -> Icons.Filled.CloudDone
+      }
+      val syncContainer = when {
+        isGuestMode -> MaterialTheme.colorScheme.primaryContainer
+        !isOnline -> MaterialTheme.colorScheme.secondaryContainer
+        pendingSyncCount > 0 -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+      }
+      val syncContent = when {
+        isGuestMode -> MaterialTheme.colorScheme.onPrimaryContainer
+        !isOnline || pendingSyncCount > 0 -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.primary
+      }
+
+      Surface(
+        onClick = if (isGuestMode) onConnectGoogle else onManualSync,
+        shape = RoundedCornerShape(14.dp),
+        color = syncContainer,
+        modifier = Modifier
+          .heightIn(min = 48.dp)
+          .testTag(if (isGuestMode) "connect_google_header_button" else "sync_status_button"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Text(stringResource(R.string.action_connect_google))
+          if (isSyncing) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(16.dp),
+              strokeWidth = 2.dp,
+              color = syncContent,
+            )
+          } else {
+            Icon(
+              imageVector = syncIcon,
+              contentDescription = syncLabel,
+              tint = syncContent,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+          Text(
+            text = syncLabel,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = syncContent,
+            maxLines = 1,
+          )
         }
-      } else if (!isGuestMode && isOnline && pendingSyncCount > 0 && !isSyncing) {
-        OutlinedButton(
-          onClick = onManualSync,
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.height(48.dp),
-        ) {
-          Text("Sincronizar")
+      }
+
+      if (!isGuestMode) {
+        Box {
+          Surface(
+            onClick = { showAccountMenu = true },
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("sign_out_button"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Filled.AccountCircle,
+                contentDescription = stringResource(R.string.cd_sign_out),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+          }
+
+          DropdownMenu(
+            expanded = showAccountMenu,
+            onDismissRequest = { showAccountMenu = false },
+          ) {
+            if (userDisplayName.isNotBlank()) {
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    text = userDisplayName,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                },
+                onClick = { showAccountMenu = false },
+                enabled = false,
+              )
+              HorizontalDivider()
+            }
+            DropdownMenuItem(
+              text = { Text(stringResource(R.string.status_cloud_synced)) },
+              leadingIcon = { Icon(Icons.Filled.Sync, contentDescription = null) },
+              onClick = {
+                showAccountMenu = false
+                onManualSync()
+              },
+            )
+            DropdownMenuItem(
+              text = { Text(stringResource(R.string.auth_sign_out)) },
+              leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
+              onClick = {
+                showAccountMenu = false
+                onSignOut()
+              },
+            )
+          }
         }
       }
     }
@@ -661,14 +412,480 @@ private fun SyncStatusBanner(
 }
 
 @Composable
-private fun DifficultyCard(
+private fun FeaturedStoryHeroCard(
+  storyProgress: StoryProgress,
+  targetStageId: Int,
+  targetActiveGame: ActiveGame?,
+  isGenerating: Boolean,
+  onStartStoryStage: () -> Unit,
+  onResumeGame: (ActiveGame) -> Unit,
+  onOpenStoryMode: () -> Unit,
+) {
+  val currentStage = StoryCampaign.stageById(targetStageId) ?: StoryCampaign.stages.first()
+  val rank = storyProgress.rank
+
+  Card(
+    shape = RoundedCornerShape(24.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("home_story_banner_card"),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(126.dp),
+      ) {
+        Image(
+          painter = painterResource(id = R.drawable.img_sudoku_hero),
+          contentDescription = stringResource(R.string.cd_hero_banner),
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                colors = listOf(
+                  Color.Black.copy(alpha = 0.25f),
+                  Color.Black.copy(alpha = 0.82f),
+                )
+              )
+            ),
+        )
+
+        Surface(
+          color = MaterialTheme.colorScheme.primary,
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(14.dp),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.AutoAwesome,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onPrimary,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = "Nivel ${rank.level} · ${storyRankLabel(rank)}",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onPrimary,
+            )
+          }
+        }
+
+        Column(
+          modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          Text(
+            text = stringResource(R.string.story_home_card_title, targetStageId),
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "${currentStage.title} · ${variantLabel(currentStage.variant)} (${difficultyLabel(currentStage.difficulty)})",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.9f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Button(
+          onClick = {
+            if (targetActiveGame != null) onResumeGame(targetActiveGame) else onStartStoryStage()
+          },
+          enabled = !isGenerating,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp)
+            .testTag("home_story_play_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = if (targetActiveGame != null) {
+              stringResource(R.string.story_resume_stage_cta, targetStageId)
+            } else {
+              stringResource(R.string.story_next_stage_cta, targetStageId)
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        OutlinedButton(
+          onClick = onOpenStoryMode,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .height(48.dp)
+            .testTag("home_story_map_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.AutoStories,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(stringResource(R.string.story_home_card_cta))
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ContinueActiveCard(
+  activeGame: ActiveGame,
+  isGenerating: Boolean,
+  onResumeGame: (ActiveGame) -> Unit,
+) {
+  val activeVar = SudokuVariant.fromRaw(activeGame.variant)
+  val diff = SudokuDifficulty.fromRaw(activeGame.difficulty)
+  val filled = remember(activeGame.board) { activeGame.board.count { it in '1'..'9' } }
+  val totalActive = activeVar.activeCellsCount
+  val progress = (filled / totalActive.toFloat()).coerceIn(0f, 1f)
+
+  Card(
+    shape = RoundedCornerShape(20.dp),
+    colors = CardDefaults.cardColors(
+      containerColor = MaterialTheme.colorScheme.primaryContainer,
+    ),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("continue_featured_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "${stringResource(R.string.continue_section_title)} · ${variantLabel(activeVar)}",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "${difficultyLabel(diff)} · $filled/$totalActive casillas · ${SudokuEngine.formatDuration(activeGame.elapsedSeconds)}",
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = JetBrainsMonoFamily,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Button(
+          onClick = { onResumeGame(activeGame) },
+          enabled = !isGenerating,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .height(48.dp)
+            .testTag("continue_featured_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(text = stringResource(R.string.action_continue))
+        }
+      }
+      LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(6.dp)
+          .clip(RoundedCornerShape(3.dp)),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f),
+      )
+    }
+  }
+}
+
+@Composable
+private fun QuickPlayConsoleCard(
+  selectedVariant: SudokuVariant,
+  selectedDifficulty: SudokuDifficulty,
+  activeVariantsWithSaves: Set<SudokuVariant>,
+  activeForSelectedVariant: Map<SudokuDifficulty, ActiveGame>,
+  bestTimeByDifficulty: Map<SudokuDifficulty, Long?>,
+  isGenerating: Boolean,
+  onSelectVariant: (SudokuVariant) -> Unit,
+  onSelectDifficulty: (SudokuDifficulty) -> Unit,
+  onShowRules: () -> Unit,
+  onStartNewGame: () -> Unit,
+  onResumeGame: (ActiveGame) -> Unit,
+) {
+  val selectedActive = activeForSelectedVariant[selectedDifficulty]
+  val diffRows = remember { SudokuDifficulty.entries.chunked(2) }
+
+  Card(
+    shape = RoundedCornerShape(24.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("quick_play_console_card"),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column {
+          Text(
+            text = stringResource(R.string.quick_play_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = "${variantLabel(selectedVariant)} · ${variantShortDescription(selectedVariant)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        TextButton(
+          onClick = onShowRules,
+          modifier = Modifier
+            .height(48.dp)
+            .testTag("open_rules_button"),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(stringResource(R.string.rules_button_label))
+        }
+      }
+
+      // 4-variant compact console selector
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        for (variant in SudokuVariant.entries) {
+          val isSelected = variant == selectedVariant
+          val hasSave = variant in activeVariantsWithSaves
+          Surface(
+            onClick = { onSelectVariant(variant) },
+            shape = RoundedCornerShape(16.dp),
+            color = if (isSelected) {
+              MaterialTheme.colorScheme.primaryContainer
+            } else {
+              MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            },
+            border = if (isSelected) {
+              BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+            } else {
+              null
+            },
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 60.dp)
+              .testTag("variant_card_${variant.id}"),
+          ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(
+                  imageVector = variantIcon(variant),
+                  contentDescription = null,
+                  tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+                Text(
+                  text = variantLabel(variant),
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                  color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              if (hasSave) {
+                Box(
+                  modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondary),
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // 2x2 Difficulty Grid inside the same grouped console
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (rowDiffs in diffRows) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            for (difficulty in rowDiffs) {
+              DifficultyGridTile(
+                variant = selectedVariant,
+                difficulty = difficulty,
+                selected = difficulty == selectedDifficulty,
+                activeGame = activeForSelectedVariant[difficulty],
+                bestTimeSeconds = bestTimeByDifficulty[difficulty],
+                onSelect = { onSelectDifficulty(difficulty) },
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+        }
+      }
+
+      // Grouped primary launch footer
+      AnimatedContent(
+        targetState = Triple(selectedVariant, selectedDifficulty, selectedActive != null),
+        label = "quick_play_cta_transition",
+      ) { (variant, diff, hasActive) ->
+        if (hasActive && selectedActive != null) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Button(
+              onClick = { onResumeGame(selectedActive) },
+              enabled = !isGenerating,
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier
+                .weight(1f)
+                .height(50.dp)
+                .testTag("resume_${variant.id}_${diff.docId}_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "${stringResource(R.string.action_continue)} (${SudokuEngine.formatDuration(selectedActive.elapsedSeconds)})",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            OutlinedButton(
+              onClick = onStartNewGame,
+              enabled = !isGenerating,
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier
+                .height(50.dp)
+                .testTag("new_${variant.id}_${diff.docId}_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(stringResource(R.string.action_new_short))
+            }
+          }
+        } else {
+          Button(
+            onClick = onStartNewGame,
+            enabled = !isGenerating,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(50.dp)
+              .testTag("play_${variant.id}_${diff.docId}_button"),
+          ) {
+            if (isGenerating) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 2.dp,
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = stringResource(
+                R.string.quick_play_start_format,
+                variantLabel(variant),
+                difficultyLabel(diff),
+              ),
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DifficultyGridTile(
   variant: SudokuVariant,
   difficulty: SudokuDifficulty,
+  selected: Boolean,
   activeGame: ActiveGame?,
   bestTimeSeconds: Long?,
-  isGenerating: Boolean,
-  onStartNew: () -> Unit,
-  onResume: (ActiveGame) -> Unit,
+  onSelect: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val boardColors = LocalSudokuBoardColors.current
   val (badgeBg, badgeFg) = when (difficulty) {
@@ -705,17 +922,28 @@ private fun DifficultyCard(
     }
   }
 
-  Card(
-    shape = RoundedCornerShape(20.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    modifier = Modifier
-      .fillMaxWidth()
+  Surface(
+    onClick = onSelect,
+    shape = RoundedCornerShape(16.dp),
+    color = if (selected) {
+      MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    } else {
+      MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    },
+    border = if (selected) {
+      BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+    } else {
+      BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    },
+    modifier = modifier
+      .heightIn(min = 82.dp)
       .testTag("level_card_${variant.id}_${difficulty.docId}"),
   ) {
     Column(
-      modifier = Modifier.padding(18.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -724,120 +952,69 @@ private fun DifficultyCard(
       ) {
         Surface(
           color = badgeBg,
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(8.dp),
         ) {
           Text(
             text = difficultyLabel(difficulty),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = badgeFg,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
           )
         }
+        if (activeGame != null) {
+          Box(
+            modifier = Modifier
+              .size(8.dp)
+              .clip(CircleShape)
+              .background(MaterialTheme.colorScheme.primary),
+          )
+        }
+      }
 
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        if (bestTimeSeconds != null) {
           Icon(
-            imageVector = if (bestTimeSeconds != null) Icons.Filled.EmojiEvents else Icons.Filled.Timer,
+            imageVector = Icons.Filled.EmojiEvents,
             contentDescription = null,
-            tint = if (bestTimeSeconds != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(13.dp),
           )
           Text(
-            text = if (bestTimeSeconds != null) {
-              stringResource(R.string.best_time_format, SudokuEngine.formatDuration(bestTimeSeconds))
-            } else {
-              stringResource(R.string.no_best_time)
-            },
+            text = SudokuEngine.formatDuration(bestTimeSeconds),
             style = MaterialTheme.typography.labelMedium,
-            fontFamily = if (bestTimeSeconds != null) JetBrainsMonoFamily else MaterialTheme.typography.labelMedium.fontFamily,
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        } else {
+          Text(
+            text = stringResource(R.string.no_best_time),
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       }
 
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          text = difficultyDescription(difficulty),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-          text = cluesHint,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        if (activeGame != null) {
-          Button(
-            onClick = { onResume(activeGame) },
-            enabled = !isGenerating,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-              .weight(1f)
-              .height(48.dp)
-              .testTag("resume_${variant.id}_${difficulty.docId}_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.PlayArrow,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = "${stringResource(R.string.action_continue)} (${SudokuEngine.formatDuration(activeGame.elapsedSeconds)})",
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-          OutlinedButton(
-            onClick = onStartNew,
-            enabled = !isGenerating,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-              .height(48.dp)
-              .testTag("new_${variant.id}_${difficulty.docId}_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.Refresh,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(text = stringResource(R.string.action_new_game))
-          }
-        } else {
-          Button(
-            onClick = onStartNew,
-            enabled = !isGenerating,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.primary,
-            ),
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(48.dp)
-              .testTag("play_${variant.id}_${difficulty.docId}_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.PlayArrow,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(text = stringResource(R.string.action_new_game))
-          }
-        }
-      }
+      Text(
+        text = cluesHint,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
   }
+}
+
+private fun variantIcon(variant: SudokuVariant): ImageVector = when (variant) {
+  SudokuVariant.CLASSIC -> Icons.Filled.GridOn
+  SudokuVariant.KILLER -> Icons.Filled.Calculate
+  SudokuVariant.IRREGULAR -> Icons.Filled.Extension
+  SudokuVariant.SAMURAI -> Icons.Filled.Dashboard
 }
 
 @Composable

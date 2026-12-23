@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ActiveGame
@@ -51,6 +52,7 @@ data class MoveSnapshot(
   val notes: IntArray,
 )
 
+@Immutable
 data class BoardUiState(
   val variant: SudokuVariant,
   val difficulty: SudokuDifficulty,
@@ -340,6 +342,9 @@ class SudokuViewModel(
   private val _boardState = MutableStateFlow<BoardUiState?>(null)
   val boardState: StateFlow<BoardUiState?> = _boardState.asStateFlow()
 
+  private val _elapsedSeconds = MutableStateFlow(0L)
+  val elapsedSeconds: StateFlow<Long> = _elapsedSeconds.asStateFlow()
+
   private val _isGenerating = MutableStateFlow(false)
   val isGenerating: StateFlow<Boolean> = _isGenerating.asStateFlow()
 
@@ -414,6 +419,7 @@ class SudokuViewModel(
         val docId = storyStageId?.let { StoryCampaign.stageDocId(it) } ?: variant.activeGameDocId(difficulty)
         val initialSelected = firstSelectableIndex(variant, puzzleGrid, SamuraiSubgrid.CENTER)
 
+        _elapsedSeconds.value = 0L
         _boardState.value = BoardUiState(
           variant = variant,
           difficulty = difficulty,
@@ -428,6 +434,7 @@ class SudokuViewModel(
           activeSamuraiSubgrid = SamuraiSubgrid.CENTER,
           samuraiOverviewMode = false,
           selectedIndex = initialSelected,
+          elapsedSeconds = 0L,
           storyStageId = storyStageId,
         )
         startTimer()
@@ -506,6 +513,7 @@ class SudokuViewModel(
       SudokuVariantsEngine.decodeIrregularRegions(activeGame.layoutData)
     } else null
 
+    _elapsedSeconds.value = activeGame.elapsedSeconds
     _boardState.value = BoardUiState(
       variant = variant,
       difficulty = difficulty,
@@ -590,6 +598,7 @@ class SudokuViewModel(
     if (current.variant == SudokuVariant.SAMURAI && !SudokuVariantsEngine.isSamuraiActiveIndex(idx)) return
     if (current.puzzle[idx] > 0) return
 
+    val elapsedNow = _elapsedSeconds.value
     if (current.isNotesMode) {
       if (current.board[idx] > 0) return
       pushUndo(current)
@@ -598,7 +607,7 @@ class SudokuViewModel(
       newNotes[idx] = newNotes[idx] xor bit
       val updated = current.copy(notes = newNotes, canUndo = undoStack.isNotEmpty())
       _boardState.value = updated
-      persistProgress(updated)
+      persistProgress(updated, elapsedNow)
       return
     }
 
@@ -629,7 +638,7 @@ class SudokuViewModel(
     val score = if (isWon) {
       SudokuEngine.calculateScore(
         difficulty = current.difficulty,
-        elapsedSeconds = current.elapsedSeconds,
+        elapsedSeconds = elapsedNow,
         mistakes = newMistakes,
         hintsUsed = current.hintsUsed,
         variant = current.variant,
@@ -639,6 +648,7 @@ class SudokuViewModel(
     val updated = current.copy(
       board = newBoard,
       notes = newNotes,
+      elapsedSeconds = if (isWon || failedThree) elapsedNow else current.elapsedSeconds,
       mistakes = newMistakes,
       isCompleted = isWon,
       isFailedThreeMistakes = failedThree,
@@ -649,12 +659,12 @@ class SudokuViewModel(
 
     if (isWon) {
       stopTimer()
-      handleVictory(updated)
+      handleVictory(updated, elapsedNow)
     } else if (failedThree) {
       stopTimer()
-      persistProgress(updated)
+      persistProgress(updated, elapsedNow)
     } else {
-      persistProgress(updated)
+      persistProgress(updated, elapsedNow)
     }
   }
 
@@ -677,7 +687,7 @@ class SudokuViewModel(
       canUndo = undoStack.isNotEmpty(),
     )
     _boardState.value = updated
-    persistProgress(updated)
+    persistProgress(updated, _elapsedSeconds.value)
   }
 
   fun undo() {
@@ -692,7 +702,7 @@ class SudokuViewModel(
       canUndo = undoStack.isNotEmpty(),
     )
     _boardState.value = updated
-    persistProgress(updated)
+    persistProgress(updated, _elapsedSeconds.value)
   }
 
   fun useHint() {
@@ -727,12 +737,13 @@ class SudokuViewModel(
       irregularRegions = current.irregularRegions,
     )
 
+    val elapsedNow = _elapsedSeconds.value
     val newHints = current.hintsUsed + 1L
     val isWon = isBoardSolved(current.variant, newBoard, current.solution)
     val score = if (isWon) {
       SudokuEngine.calculateScore(
         difficulty = current.difficulty,
-        elapsedSeconds = current.elapsedSeconds,
+        elapsedSeconds = elapsedNow,
         mistakes = current.mistakes,
         hintsUsed = newHints,
         variant = current.variant,
@@ -749,6 +760,7 @@ class SudokuViewModel(
       notes = newNotes,
       selectedIndex = targetIdx,
       activeSamuraiSubgrid = nextSubgrid,
+      elapsedSeconds = if (isWon) elapsedNow else current.elapsedSeconds,
       hintsUsed = newHints,
       isCompleted = isWon,
       lastScore = score,
@@ -758,9 +770,9 @@ class SudokuViewModel(
 
     if (isWon) {
       stopTimer()
-      handleVictory(updated)
+      handleVictory(updated, elapsedNow)
     } else {
-      persistProgress(updated)
+      persistProgress(updated, elapsedNow)
     }
   }
 
@@ -768,11 +780,15 @@ class SudokuViewModel(
     val current = _boardState.value ?: return
     if (current.isCompleted || current.isFailedThreeMistakes) return
     val nextPaused = !current.isPaused
-    val updated = current.copy(isPaused = nextPaused)
+    val elapsedNow = _elapsedSeconds.value
+    val updated = current.copy(
+      isPaused = nextPaused,
+      elapsedSeconds = elapsedNow,
+    )
     _boardState.value = updated
     if (nextPaused) {
       stopTimer()
-      persistProgress(updated)
+      persistProgress(updated, elapsedNow)
     } else {
       startTimer()
     }
@@ -788,11 +804,13 @@ class SudokuViewModel(
 
   fun exitBoard() {
     val current = _boardState.value
+    val elapsedNow = _elapsedSeconds.value
     stopTimer()
     if (current != null && !current.isCompleted) {
-      persistProgress(current)
+      persistProgress(current, elapsedNow)
     }
     undoStack.clear()
+    _elapsedSeconds.value = 0L
     _boardState.value = null
   }
 
@@ -948,11 +966,11 @@ class SudokuViewModel(
         if (current == null || current.isPaused || current.isCompleted || current.isFailedThreeMistakes) {
           break
         }
-        val next = current.copy(elapsedSeconds = current.elapsedSeconds + 1L)
-        _boardState.value = next
+        val nextElapsed = _elapsedSeconds.value + 1L
+        _elapsedSeconds.value = nextElapsed
         ticks++
         if (ticks % 15 == 0) {
-          persistProgress(next)
+          persistProgress(current, nextElapsed)
         }
       }
     }
@@ -963,7 +981,10 @@ class SudokuViewModel(
     timerJob = null
   }
 
-  private fun persistProgress(state: BoardUiState) {
+  private fun persistProgress(
+    state: BoardUiState,
+    elapsedSeconds: Long = _elapsedSeconds.value,
+  ) {
     val total = state.variant.totalCells
     val puzzleStr = SudokuEngine.gridToString(state.puzzle, total)
     val solutionStr = SudokuEngine.gridToString(state.solution, total)
@@ -980,7 +1001,7 @@ class SudokuViewModel(
           docId = state.activeDocId,
           board = boardStr,
           notes = notesList,
-          elapsedSeconds = state.elapsedSeconds,
+          elapsedSeconds = elapsedSeconds,
           mistakes = state.mistakes,
           hintsUsed = state.hintsUsed,
           status = "IN_PROGRESS",
@@ -997,7 +1018,7 @@ class SudokuViewModel(
             board = boardStr,
             layoutData = state.layoutData,
             notes = state.notes,
-            elapsedSeconds = state.elapsedSeconds,
+            elapsedSeconds = elapsedSeconds,
             mistakes = state.mistakes,
             hintsUsed = state.hintsUsed,
             pendingSync = true,
@@ -1013,7 +1034,7 @@ class SudokuViewModel(
           board = boardStr,
           layoutData = state.layoutData,
           notes = state.notes,
-          elapsedSeconds = state.elapsedSeconds,
+          elapsedSeconds = elapsedSeconds,
           mistakes = state.mistakes,
           hintsUsed = state.hintsUsed,
           pendingSync = true,
@@ -1022,7 +1043,7 @@ class SudokuViewModel(
     }
   }
 
-  private fun handleVictory(state: BoardUiState) {
+  private fun handleVictory(state: BoardUiState, elapsedSeconds: Long) {
     val storyStage = state.storyStageId?.let { StoryCampaign.stageById(it) }
     if (storyStage != null) {
       val prevProgress = storyProgressState.value
@@ -1030,7 +1051,7 @@ class SudokuViewModel(
       val (updatedProgress, earnedXp) = StoryCampaign.recordStageCompletion(
         current = prevProgress,
         stage = storyStage,
-        elapsedSeconds = state.elapsedSeconds,
+        elapsedSeconds = elapsedSeconds,
         mistakes = state.mistakes,
         hintsUsed = state.hintsUsed,
         score = state.lastScore,
@@ -1073,17 +1094,17 @@ class SudokuViewModel(
           userId = uid,
           variant = state.variant,
           difficulty = state.difficulty,
-          elapsedSeconds = state.elapsedSeconds,
+          elapsedSeconds = elapsedSeconds,
           mistakes = state.mistakes,
           hintsUsed = state.hintsUsed,
           score = state.lastScore,
           won = true,
         )
         if (recResult.isFailure) {
-          saveRecordLocally(state)
+          saveRecordLocally(state, elapsedSeconds)
         }
       } else {
-        saveRecordLocally(state)
+        saveRecordLocally(state, elapsedSeconds)
       }
     }
   }
@@ -1121,13 +1142,13 @@ class SudokuViewModel(
     )
   }
 
-  private suspend fun saveRecordLocally(state: BoardUiState) {
+  private suspend fun saveRecordLocally(state: BoardUiState, elapsedSeconds: Long) {
     dao.upsertGameRecord(
       LocalGameRecordEntity(
         localId = UUID.randomUUID().toString(),
         variant = state.variant.name,
         difficulty = state.difficulty.name,
-        elapsedSeconds = state.elapsedSeconds,
+        elapsedSeconds = elapsedSeconds,
         mistakes = state.mistakes,
         hintsUsed = state.hintsUsed,
         score = state.lastScore,

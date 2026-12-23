@@ -113,4 +113,14 @@
     <string name="story_unlocked_next_format">¡Desbloqueada la etapa %d!</string>
     <string name="story_home_card_title">Modo Historia · Etapa %d/20</string>
     <string name="story_home_card_cta">Abrir historia</string>
+    <string name="quick_play_title">Partida rápida</string>
+    <string name="quick_play_start_format">Jugar %1$s · %2$s</string>
+    <string name="action_new_short">Nueva</string>
+    <string name="home_sync_synced">En la nube</string>
+    <string name="home_sync_pending">%d pend.</string>
+    <string name="home_sync_offline">Sin conexión</string>
+    <string name="home_sync_local">Modo local</string>
+    <string name="story_chapter_stars_format">%1$d/%2$d ★</string>
+    <string name="stats_breakdown_title">Victorias por modalidad</string>
+    <string name="auth_badge_modes">4 MODOS · MODO HISTORIA · OFFLINE</string>
 </resources>
