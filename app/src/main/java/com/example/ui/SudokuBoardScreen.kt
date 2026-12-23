@@ -19,9 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Lightbulb
@@ -497,7 +497,7 @@ private fun ActionToolbar(
       testTag = "tool_undo_button",
     )
     ToolActionButton(
-      icon = Icons.Filled.Backspace,
+      icon = Icons.AutoMirrored.Filled.Backspace,
       label = stringResource(R.string.action_erase),
       enabled = !state.isPaused,
       active = false,

@@ -108,19 +108,24 @@ jobs:
 
       - name: Run unit and Robolectric tests
         run: |
+          GRADLE_CMD="./gradlew"
           if [ -f gradlew ]; then
             chmod +x gradlew
-            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
           else
-            gradle :app:testDebugUnitTest --no-daemon --stacktrace
+            GRADLE_CMD="gradle"
+          fi
+          if ! $GRADLE_CMD :app:testDebugUnitTest --no-daemon --no-configuration-cache --console=plain; then
+            echo "=== Test Failure Details ==="
+            grep -rnE "<failure|<error" app/build/test-results/testDebugUnitTest/*.xml || true
+            exit 1
           fi
 
       - name: Build Debug APK
         run: |
           if [ -f gradlew ]; then
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --console=plain
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            gradle :app:assembleDebug --no-daemon --no-configuration-cache --console=plain
           fi
 
       - name: Verify APK signature

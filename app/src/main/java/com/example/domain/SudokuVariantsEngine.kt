@@ -398,8 +398,8 @@ object SudokuVariantsEngine {
     val regions: IntArray
     val solution: IntArray
     if (chosenRegions != null && chosenSolution != null) {
-      regions = chosenRegions!!
-      solution = chosenSolution!!
+      regions = chosenRegions
+      solution = chosenSolution
     } else {
       val (fallbackRegions, fallbackSolution) = transformBaseIrregularPair(random)
       regions = fallbackRegions

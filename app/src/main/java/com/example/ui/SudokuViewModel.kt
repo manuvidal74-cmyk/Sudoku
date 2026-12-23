@@ -1192,7 +1192,7 @@ class SudokuViewModel(
           }
         }
 
-        if (hasPendingStory && localStory != null) {
+        if (localStory != null && localStory.pendingSync) {
           val merged = StoryCampaign.merge(storyProgressState.value, localStory.toDomain())
           val res = repository.saveStoryProgress(uid, merged)
           if (res.isSuccess) {
