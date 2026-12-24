@@ -1,5 +1,5 @@
 {
-  "name": "Sudoku",
+  "name": "Mortal Sudoku",
   "description": "Juego de sudokus con múltiples niveles de dificultad, notas, pistas y progreso guardado en la nube.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

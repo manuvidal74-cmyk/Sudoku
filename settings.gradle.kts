@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Sudoku"
+rootProject.name = "Mortal Sudoku"
 
 include(":app")

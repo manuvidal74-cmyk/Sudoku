@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">Sudoku</string>
+    <string name="app_name">Mortal Sudoku</string>
     <string name="nav_play">Jugar</string>
     <string name="nav_stats">Estadísticas</string>
-    <string name="auth_title">Sudoku</string>
+    <string name="auth_title">Mortal Sudoku</string>
     <string name="auth_subtitle">Lógica pura en cuatro modos (Clásico, Killer, Irregular y Samurai) con progreso guardado en la nube y sin conexión.</string>
     <string name="auth_google_button">Iniciar sesión con Google</string>
     <string name="auth_error_generic">No se pudo iniciar sesión. Inténtalo de nuevo.</string>
